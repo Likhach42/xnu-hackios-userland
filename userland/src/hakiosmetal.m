@@ -24,8 +24,8 @@
  *     copying 337 signatures we do not implement, and the only thing the two assertions in
  *     MTLAddDevice read is conformsToProtocol:. One call says the same thing truthfully.
  *     MTLDeviceSPI adopts MTLDevice, so one declaration satisfies both.
- *   - -initWithAcceleratorPort: opens this port's OWN gpu service, `RedwoodGPU`, the way
- *     Mesa's shim does (tools/mesa/redwood-drm/redwood_drm.c: IOServiceOpen with type 0,
+ *   - -initWithAcceleratorPort: opens this port's OWN gpu service, `HakiosGPU`, the way
+ *     Mesa's shim does (tools/mesa/hakios-drm/hakios_drm.c: IOServiceOpen with type 0,
  *     then msm-shaped requests through IOConnectCallStructMethod). That is the road the
  *     resource layer will take, and it already carries Mesa's own dispatches today. The
  *     IOGPU road was measured shut: IOServiceOpen on our IOAcceleratorES service with
@@ -33,7 +33,7 @@
  *
  * The first resource is here too. A Metal buffer on this port is a GEM allocation of the
  * kernel's own gpu driver, made and mapped exactly the way Mesa's shim makes and maps one
- * (tools/mesa/redwood-drm/redwood_drm.c): kMsmGemNew (0x42) for the memory, MSM_INFO_GET_IOVA
+ * (tools/mesa/hakios-drm/hakios_drm.c): kMsmGemNew (0x42) for the memory, MSM_INFO_GET_IOVA
  * through kMsmGemInfo (0x43) for the address the GPU sees, IOConnectMapMemory64 for the
  * address the processor sees, kDrmGemClose (0x09) to give it back. The kernel makes that
  * memory write-combined, with no cache of this processor between the program and what the
@@ -48,7 +48,7 @@
  * those bytes were checked against our own AIR reader over all eleven functions of
  * AV1SW.metallib -- same lengths, same checksums (docs/metal.md 10.12). The front end that
  * reads them lives in Mesa, so the compiling and the dispatching are asked of
- * /redwood/lib/libredwoodair.dylib through the contract in tools/mesa/air/air_metal.h.
+ * /redwood/lib/libhakiosair.dylib through the contract in tools/mesa/air/air_metal.h.
  *
  * That library is loaded with dlopen rather than linked, for a measured reason: the device
  * object must exist even when there is no GPU. The port starts the Adreno only with the
@@ -86,7 +86,7 @@
  * resolve, and the rectangle half of a viewport -- the rest of docs/metal.md 10.8.
  *
  * Every line this file writes carries the PROCESS it was written by
- * (`redwoodmetal[progname pid]:`, see rw_print): a driver is a library, four or five
+ * (`hakiosmetal[progname pid]:`, see rw_print): a driver is a library, four or five
  * Metal clients are alive in one boot of this port, and a refusal nobody can attribute
  * is half a refusal.
  */
@@ -165,7 +165,7 @@ static bool rw_is_generic(id base, id values);
 #include <IOKit/IOKitLib.h>
 #include <dlfcn.h>
 
-#include "redwood_drawable.h"
+#include "hakios_drawable.h"
 #include "rw_null_air.h"            /* src/rw_null.metal: the generic uber shader's stand-in (rw_generic_mode) */
 #include <stdarg.h>
 #include <stdio.h>
@@ -178,7 +178,7 @@ static bool rw_is_generic(id base, id values);
  * userland/build.sh, which knows nothing of Mesa's tree, and the declarations are few.
  * tools/mesa/air/air_metal.h is the original and explains each call. */
 struct rwa_device;
-/* libredwoodair's own (tools/mesa/air/air_metal.h): one function constant's value */
+/* libhakiosair's own (tools/mesa/air/air_metal.h): one function constant's value */
 /* air_metal.h's struct rwa_linked_function */
 struct rw_linked_function {
 	const char *name;
@@ -527,8 +527,8 @@ _Static_assert(sizeof(struct rwa_render_info) == 116 &&
  * WHOSE SENTENCE THIS IS. Every line this driver writes goes through here, and the reason
  * is an attribution that could not be made: a boot's log held
  *
- *     redwoodmetal: fragment buffer 2 at offset 1164: ...
- *     redwoodmetal: no drawable: pixel format 500 is not one ...
+ *     hakiosmetal: fragment buffer 2 at offset 1164: ...
+ *     hakiosmetal: no drawable: pixel format 500 is not one ...
  *
  * one after the other, and four or five Metal clients were alive in that boot (backboardd,
  * SpringBoard, chronod and this port's own application). The drawable refusal was pinned on
@@ -536,7 +536,7 @@ _Static_assert(sizeof(struct rwa_render_info) == 116 &&
  * the offset refusals could not be attributed at all. A driver is a library: its lines are
  * written by somebody else's process, and the process is the first thing a reader needs.
  *
- * So the prefix is `redwoodmetal[progname pid]:`, built once per process -- getprogname()
+ * So the prefix is `hakiosmetal[progname pid]:`, built once per process -- getprogname()
  * is the name launchd or the shell gave it, which is what the log's other lines carry too.
  *
  * It flushes, for the reason RW_ONCE below flushes: stdio to a console is block-buffered,
@@ -560,7 +560,7 @@ rw_print(const char *fmt, ...)
 	int at;
 
 	if (who[0] == '\0') {
-		snprintf(who, sizeof(who), "redwoodmetal[%s %d]", getprogname(), getpid());
+		snprintf(who, sizeof(who), "hakiosmetal[%s %d]", getprogname(), getpid());
 	}
 	/* to the console as well as stdout: a daemon's stdout (backboardd's, where CoreAnimation draws)
 	 * goes nowhere under launchd, and the console is the kernel's log */
@@ -636,10 +636,10 @@ rw_tolerant_forward(id self, SEL _cmd, NSInvocation *invocation)
 __attribute__((constructor)) static void
 rw_make_tolerant(void)
 {
-	static const char *names[] = { "RedwoodMetalDevice", "RedwoodMetalBuffer", "RedwoodMetalTexture",
-		"RedwoodMetalSampler", "RedwoodMetalDepthStencilState", "RedwoodMetalComputePipeline",
-		"RedwoodMetalRenderPipeline", "RedwoodMetalCommandQueue", "RedwoodMetalCommandBuffer",
-		"RedwoodMetalRenderEncoder", "RedwoodMetalComputeEncoder", "RedwoodMetalArgumentEncoder" };
+	static const char *names[] = { "HakiosMetalDevice", "HakiosMetalBuffer", "HakiosMetalTexture",
+		"HakiosMetalSampler", "HakiosMetalDepthStencilState", "HakiosMetalComputePipeline",
+		"HakiosMetalRenderPipeline", "HakiosMetalCommandQueue", "HakiosMetalCommandBuffer",
+		"HakiosMetalRenderEncoder", "HakiosMetalComputeEncoder", "HakiosMetalArgumentEncoder" };
 
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
 		Class c = objc_getClass(names[i]);
@@ -734,7 +734,7 @@ mesa_available(void)
 		return mesa.handle != NULL;
 	}
 	tried = true;
-	mesa.handle = dlopen("/redwood/lib/libredwoodair.dylib", RTLD_NOW);
+	mesa.handle = dlopen("/redwood/lib/libhakiosair.dylib", RTLD_NOW);
 	if (mesa.handle == NULL) {
 		rw_print("no compiler library: %s\n", dlerror());
 		return false;
@@ -998,7 +998,7 @@ rw_blend_result(unsigned enabled_mask, unsigned write_masks)
 @interface _MTLCommandEncoder : _MTLObjectWithLabel
 - (instancetype)initWithCommandBuffer:(id)commandBuffer;
 /* Declared because it is CALLED: that initialiser retains the command buffer and this is the
- * only thing that gives it back (see -[RedwoodMetalRenderEncoder endEncoding]). */
+ * only thing that gives it back (see -[HakiosMetalRenderEncoder endEncoding]). */
 - (void)endEncoding;
 @end
 
@@ -1068,7 +1068,7 @@ _Static_assert(sizeof(struct MTLTargetDeviceArch) == 24 &&
 	       __builtin_offsetof(struct MTLTargetDeviceArch, name) == 0x10,
 	       "Metal reads the name at +0x10 (0x181a3ca3c) and the version at +0x8");
 
-@interface RedwoodMetalDevice : _MTLDevice {
+@interface HakiosMetalDevice : _MTLDevice {
 	io_service_t _acceleratorService;   /* the IOAcceleratorES service Metal handed us */
 	io_connect_t _gpu;                  /* this port's own gpu client, or IO_OBJECT_NULL */
 	struct rwa_device *_mesa;           /* Mesa's screen and context, or NULL */
@@ -1083,7 +1083,7 @@ _Static_assert(sizeof(struct MTLTargetDeviceArch) == 24 &&
  * driver installs into Metal's own _MTLFunction forwards to (the end of this file says
  * why it has to): the layout is read out of the function's own bitcode, which is the one
  * thing Metal has here and its reflection has not. */
-- (id)redwoodArgumentEncoderForFunction:(id)function bufferIndex:(NSUInteger)index;
+- (id)hakiosArgumentEncoderForFunction:(id)function bufferIndex:(NSUInteger)index;
 @end
 
 /* Declaring the protocol is the gate both assertions in MTLAddDevice read. Done at +load
@@ -1109,7 +1109,7 @@ ensure_spi(Class cls)
 }
 
 /* One request of this port's own gpu client, shaped like the msm ioctl it stands for
- * (iokit/Kernel/RedwoodGPU.cpp: kMsmGetParam = 0x40, struct msm_param). The parameters
+ * (iokit/Kernel/HakiosGPU.cpp: kMsmGetParam = 0x40, struct msm_param). The parameters
  * worth asking for are 0x03 CHIP_ID (with the speed bin in the high half), 0x02 GMEM_SIZE
  * and 0x04 MAX_FREQ. Mesa reaches the same client the same way. */
 static bool
@@ -1134,7 +1134,7 @@ gpu_param(io_connect_t gpu, uint32_t which, uint64_t *value)
 }
 
 /* The kernel's gpu interface, by the numbers its own header gives
- * (iokit/Kernel/RedwoodGPU.cpp). */
+ * (iokit/Kernel/HakiosGPU.cpp). */
 enum {
 	kDrmGemClose  = 0x09,
 	kMsmGetParam  = 0x40,
@@ -1149,11 +1149,11 @@ struct gem_close { uint32_t handle, pad; };
 
 #define RW_MAX_BUFFERS 32
 
-@class RedwoodMetalCommandQueue;
-@class RedwoodMetalWork;
+@class HakiosMetalCommandQueue;
+@class HakiosMetalWork;
 
-@interface RedwoodMetalComputePipeline : _MTLComputePipelineState {
-	RedwoodMetalDevice *_owner;
+@interface HakiosMetalComputePipeline : _MTLComputePipelineState {
+	HakiosMetalDevice *_owner;
 	struct rwa_compute *_compute;
 	struct rwa_compute_info _info;
 }
@@ -1162,34 +1162,34 @@ struct gem_close { uint32_t handle, pad; };
 /* One recorded dispatch. Metal's rule is that nothing runs until the command buffer is
  * committed, so an encoder records and the command buffer runs; dispatching at encode time
  * would be less code and would quietly reorder work. */
-@interface RedwoodMetalComputePipeline (RedwoodMetalInternal)
-- (instancetype)initWithRedwoodDevice:(RedwoodMetalDevice *)device
+@interface HakiosMetalComputePipeline (HakiosMetalInternal)
+- (instancetype)initWithHakiosDevice:(HakiosMetalDevice *)device
 			     compute:(struct rwa_compute *)compute
 				info:(const struct rwa_compute_info *)info
 			  descriptor:(id)descriptor;
 - (struct rwa_compute *)compute;
 @end
 
-@interface RedwoodMetalCommandQueue : _MTLCommandQueue
-- (instancetype)initWithRedwoodDevice:(RedwoodMetalDevice *)device descriptor:(id)descriptor;
+@interface HakiosMetalCommandQueue : _MTLCommandQueue
+- (instancetype)initWithHakiosDevice:(HakiosMetalDevice *)device descriptor:(id)descriptor;
 @end
 
-@interface RedwoodMetalCommandBuffer : _MTLCommandBuffer
-- (instancetype)initWithRedwoodQueue:(RedwoodMetalCommandQueue *)queue;
-- (void)recordWork:(RedwoodMetalWork *)work;
+@interface HakiosMetalCommandBuffer : _MTLCommandBuffer
+- (instancetype)initWithHakiosQueue:(HakiosMetalCommandQueue *)queue;
+- (void)recordWork:(HakiosMetalWork *)work;
 - (id)device;
 @end
 
-@interface RedwoodMetalComputeEncoder : _MTLCommandEncoder
-- (instancetype)initWithRedwoodCommandBuffer:(RedwoodMetalCommandBuffer *)commandBuffer;
+@interface HakiosMetalComputeEncoder : _MTLCommandEncoder
+- (instancetype)initWithHakiosCommandBuffer:(HakiosMetalCommandBuffer *)commandBuffer;
 @end
 
-@interface RedwoodMetalBlitEncoder : _MTLCommandEncoder
-- (instancetype)initWithRedwoodCommandBuffer:(RedwoodMetalCommandBuffer *)commandBuffer;
+@interface HakiosMetalBlitEncoder : _MTLCommandEncoder
+- (instancetype)initWithHakiosCommandBuffer:(HakiosMetalCommandBuffer *)commandBuffer;
 @end
 
-@interface RedwoodMetalRenderEncoder : _MTLCommandEncoder
-- (instancetype)initWithRedwoodCommandBuffer:(RedwoodMetalCommandBuffer *)commandBuffer
+@interface HakiosMetalRenderEncoder : _MTLCommandEncoder
+- (instancetype)initWithHakiosCommandBuffer:(HakiosMetalCommandBuffer *)commandBuffer
 				  descriptor:(id)descriptor;
 /* Every form of every draw method records through this one, indexed or not: the thirteen
  * lines that copy the encoder's state into the work item are the same either way, and two
@@ -1286,8 +1286,8 @@ rw_bisect_within(void)
 	return group;
 }
 
-@interface RedwoodMetalRenderPipeline : _MTLRenderPipelineState {
-	RedwoodMetalDevice *_owner;
+@interface HakiosMetalRenderPipeline : _MTLRenderPipelineState {
+	HakiosMetalDevice *_owner;
 	struct rwa_render *_render;
 	struct rwa_render_info _info;
 @public
@@ -1319,10 +1319,10 @@ rw_bisect_within(void)
 - (unsigned)vertexElementAttribute:(unsigned)index;
 @end
 
-@interface RedwoodMetalWork : NSObject {
+@interface HakiosMetalWork : NSObject {
 @public
-	RedwoodMetalComputePipeline *pipeline;
-	RedwoodMetalRenderPipeline *render;      /* set instead for a draw */
+	HakiosMetalComputePipeline *pipeline;
+	HakiosMetalRenderPipeline *render;      /* set instead for a draw */
 	id color[8];
 	unsigned colorCount;
 	unsigned colorLevel[8], colorSlice[8];  /* each attachment's mip level and slice */
@@ -1373,7 +1373,7 @@ rw_bisect_within(void)
 	unsigned count, textureCount, samplerCount;
 	unsigned groups[3], size[3];
 	unsigned threadgroupBytes;      /* -setThreadgroupMemoryLength:atIndex: (index 0) */
-	/* a blit (RedwoodMetalBlitEncoder): which kind, from what to what, where */
+	/* a blit (HakiosMetalBlitEncoder): which kind, from what to what, where */
 	unsigned blit;
 	id blitFrom, blitTo;
 	unsigned fromSlice, fromLevel, fromOrigin[3], blitSize[3], toSlice, toLevel, toOrigin[3];
@@ -1383,8 +1383,8 @@ rw_bisect_within(void)
 - (void)retainResources;
 @end
 
-@interface RedwoodMetalTexture : _MTLResource {
-	RedwoodMetalDevice *_owner;
+@interface HakiosMetalTexture : _MTLResource {
+	HakiosMetalDevice *_owner;
 	struct rwa_texture *_texture;
 	struct rwa_texture_shape _shape;
 	int _responsibleProcess;   /* as on the buffer: accounting, not behaviour */
@@ -1401,12 +1401,12 @@ rw_bisect_within(void)
  * byte per texel. Metal's own -getBytes: has no aspect to name and the compiler library
  * refuses a depth texture through it by name, so a caller that wants to know what a depth
  * buffer holds asks for an aspect here instead. Either pointer may be NULL. */
-- (BOOL)redwoodReadDepth:(float *)depth
+- (BOOL)hakiosReadDepth:(float *)depth
 		 stencil:(uint8_t *)stencil
 	      fromRegion:(MTLRegion)region;
 @end
 
-@interface RedwoodMetalSampler : _MTLSamplerState {
+@interface HakiosMetalSampler : _MTLSamplerState {
 	struct rwa_sampler *_sampler;
 	struct rwa_sampler_state _state;
 	/* the same state with an encoder's LOD clamps (-mesaSamplerWithLodMin:max:), made once each */
@@ -1415,15 +1415,15 @@ rw_bisect_within(void)
 }
 @property (readonly) struct rwa_sampler *mesaSampler;
 - (struct rwa_sampler *)mesaSamplerWithLodMin:(float)lodMin max:(float)lodMax;
-- (void)setRedwoodState:(const struct rwa_sampler_state *)state;
+- (void)setHakiosState:(const struct rwa_sampler_state *)state;
 @end
 
-@interface RedwoodMetalDepthStencilState : _MTLDepthStencilState {
+@interface HakiosMetalDepthStencilState : _MTLDepthStencilState {
 	struct rwa_depth_stencil *_state;
 	BOOL _readsDepth, _writesDepth, _readsStencil, _writesStencil;
 }
 @property (readonly) struct rwa_depth_stencil *mesaDepthStencil;
-- (instancetype)initWithRedwoodDevice:(RedwoodMetalDevice *)device
+- (instancetype)initWithHakiosDevice:(HakiosMetalDevice *)device
 				state:(struct rwa_depth_stencil *)state
 			   descriptor:(MTLDepthStencilDescriptor *)descriptor;
 @end
@@ -1434,20 +1434,20 @@ rw_bisect_within(void)
  * to a binding and Metal's 8-byte handles are an Apple GPU's descriptors (air_metal.h).
  * The implementation below carries the whole of why.
  */
-@interface RedwoodMetalArgumentEncoder : NSObject
-- (instancetype)initWithRedwoodDevice:(RedwoodMetalDevice *)device
+@interface HakiosMetalArgumentEncoder : NSObject
+- (instancetype)initWithHakiosDevice:(HakiosMetalDevice *)device
 			       layout:(const struct rwa_argbuf_layout *)layout
 			   fromModule:(BOOL)fromModule;
 /* Not part of MTLArgumentEncoder: the mapping between Metal's [[id(n)]] and the index the
  * GPU is programmed with, so a test can read it back instead of trusting it. */
-- (NSUInteger)redwoodMemberCount;
-- (NSUInteger)redwoodMetalIndex;
-- (BOOL)redwoodMember:(NSUInteger)i id:(NSUInteger *)mid kind:(NSUInteger *)kind
+- (NSUInteger)hakiosMemberCount;
+- (NSUInteger)hakiosMetalIndex;
+- (BOOL)hakiosMember:(NSUInteger)i id:(NSUInteger *)mid kind:(NSUInteger *)kind
 		index:(NSUInteger *)index;
 @end
 
-@interface RedwoodMetalBuffer : _MTLResource {
-	RedwoodMetalDevice *_owner;
+@interface HakiosMetalBuffer : _MTLResource {
+	HakiosMetalDevice *_owner;
 	io_connect_t _gpu;        /* not owned: the device holds it */
 	uint32_t _handle;         /* set on the kernel path only */
 	uint64_t _iova;
@@ -1457,12 +1457,12 @@ rw_bisect_within(void)
 	int _responsibleProcess;  /* what <MTLResourceSPI> calls the owner, for accounting */
 }
 @property (readonly) struct rwa_buffer *mesaBuffer;
-- (instancetype)initWithDevice:(RedwoodMetalDevice *)device
+- (instancetype)initWithDevice:(HakiosMetalDevice *)device
 			   gpu:(io_connect_t)gpu
 			length:(NSUInteger)length;
 @end
 
-@interface RedwoodMetalDeallocNote : NSObject {
+@interface HakiosMetalDeallocNote : NSObject {
 @public
 	void (^_block)(void *, NSUInteger);
 	void *_bytes;
@@ -1522,7 +1522,7 @@ rw_draw_chosen(const char *key, const char *names, unsigned vertices)
 	return NO;
 }
 
-@implementation RedwoodMetalDeallocNote
+@implementation HakiosMetalDeallocNote
 - (void)dealloc
 {
 	if (_block != NULL) {
@@ -1533,7 +1533,7 @@ rw_draw_chosen(const char *key, const char *names, unsigned vertices)
 }
 @end
 
-@implementation RedwoodMetalDevice
+@implementation HakiosMetalDevice
 
 + (void)load
 {
@@ -1601,15 +1601,15 @@ rw_metal_wanted_here(void)
 	/* The gpu this driver would actually drive. Not fatal if it is absent: the port
 	 * starts the Adreno only with the boot argument gpu=1, and a device object that
 	 * cannot allocate is still the thing under test until the resource layer exists. */
-	io_service_t gpu = IOServiceGetMatchingService(0, IOServiceMatching("RedwoodGPU"));
+	io_service_t gpu = IOServiceGetMatchingService(0, IOServiceMatching("HakiosGPU"));
 
 	_gpu = IO_OBJECT_NULL;
 	if (gpu == IO_OBJECT_NULL) {
-		rw_print("no RedwoodGPU service (the gpu was not started)\n");
+		rw_print("no HakiosGPU service (the gpu was not started)\n");
 	} else {
 		kern_return_t kr = IOServiceOpen(gpu, mach_task_self(), 0, &_gpu);
 
-		rw_print("RedwoodGPU client %s (%#x)\n",
+		rw_print("HakiosGPU client %s (%#x)\n",
 		         kr == KERN_SUCCESS ? "opened" : "refused", kr);
 		IOObjectRelease(gpu);
 	}
@@ -1746,7 +1746,7 @@ static NSData *rw_function_air(id function);
 	}
 	if (_mesa == NULL) {
 		return [self fail:error with:@"there is no GPU compiler here: either the Adreno "
-					     @"was not started (gpu=1) or libredwoodair.dylib is "
+					     @"was not started (gpu=1) or libhakiosair.dylib is "
 					     @"missing or older than this driver"];
 	}
 	if (mesa.render_create == NULL) {
@@ -2010,7 +2010,7 @@ static NSData *rw_function_air(id function);
 					    shape.vertex_layout[k].step_function];
 				}
 			}
-			@synchronized ([RedwoodMetalDevice class]) {
+			@synchronized ([HakiosMetalDevice class]) {
 				if (seen == nil) {
 					seen = [NSMutableSet new];
 				}
@@ -2029,7 +2029,7 @@ static NSData *rw_function_air(id function);
 		static NSMutableSet *named;
 		NSString *label = [descriptor label] ?: @"(no label)";
 		BOOL first = NO;
-		@synchronized ([RedwoodMetalDevice class]) {
+		@synchronized ([HakiosMetalDevice class]) {
 			if (named == nil) {
 				named = [NSMutableSet new];
 			}
@@ -2075,7 +2075,7 @@ static NSData *rw_function_air(id function);
 	if (shape.color_count > 0) {
 		rw_blend_result(info.blend_enabled_mask, info.color_write_masks);
 	}
-	return [[RedwoodMetalRenderPipeline alloc] initWithRedwoodDevice:self
+	return [[HakiosMetalRenderPipeline alloc] initWithHakiosDevice:self
 								 render:render
 								   info:&info
 							     descriptor:descriptor];
@@ -2192,7 +2192,7 @@ static NSData *rw_function_air(id function);
 {
 	(void)descriptor;
 	(void)backed;
-	RW_ONCE("redwoodmetal: a texture layout was asked for and this driver has none to give; "
+	RW_ONCE("hakiosmetal: a texture layout was asked for and this driver has none to give; "
 		"CoreAnimation sizes a surface with it before any texture exists, and nil is the "
 		"answer until a boot says nil is not tolerated\n");
 	return nil;
@@ -2233,7 +2233,7 @@ static NSData *rw_function_air(id function);
  * answered at all.
  *
  * nil and not a texture, because the contract has no call for it. rwa_texture_from_surface takes
- * an IOSurface, which the kernel hands over as a buffer (kRedwoodSurface); a bare pointer into
+ * an IOSurface, which the kernel hands over as a buffer (kHakiosSurface); a bare pointer into
  * the caller's address space is a different import, and a texture made by copying instead would
  * be wrong in a way nothing would report: the caller writes to its own pages and expects the
  * texture to change.
@@ -2246,7 +2246,7 @@ static NSData *rw_function_air(id function);
 	(void)length;
 	(void)descriptor;
 	(void)deallocator;
-	RW_ONCE("redwoodmetal: a texture over the caller's own memory was asked for, and the "
+	RW_ONCE("hakiosmetal: a texture over the caller's own memory was asked for, and the "
 		"contract has no import for a bare pointer -- only for an IOSurface. Copying "
 		"instead would be worse than nil: the caller writes to its pages and expects the "
 		"texture to follow\n");
@@ -2278,7 +2278,7 @@ static NSData *rw_function_air(id function);
 		rw_print("%s\n", why);
 		return nil;
 	}
-	return [[RedwoodMetalTexture alloc] initWithRedwoodDevice:self
+	return [[HakiosMetalTexture alloc] initWithHakiosDevice:self
 							 texture:texture
 							   shape:&shape];
 }
@@ -2314,10 +2314,10 @@ static NSData *rw_function_air(id function);
 		rw_print("%s\n", why);
 		return nil;
 	}
-	RedwoodMetalSampler *object = [[RedwoodMetalSampler alloc] initWithRedwoodDevice:self
+	HakiosMetalSampler *object = [[HakiosMetalSampler alloc] initWithHakiosDevice:self
 										  sampler:sampler
 									       descriptor:descriptor];
-	[object setRedwoodState:&state];
+	[object setHakiosState:&state];
 	return object;
 }
 
@@ -2389,7 +2389,7 @@ static NSData *rw_function_air(id function);
 		rw_print("%s\n", why);
 		return nil;
 	}
-	return [[RedwoodMetalDepthStencilState alloc] initWithRedwoodDevice:self
+	return [[HakiosMetalDepthStencilState alloc] initWithHakiosDevice:self
 								     state:made
 								descriptor:descriptor];
 }
@@ -2483,7 +2483,7 @@ static NSData *rw_function_air(id function);
 		 * is named by (set, id) exactly as the application named it. */
 		layout.members[i].index = ~0u;
 	}
-	return [[RedwoodMetalArgumentEncoder alloc] initWithRedwoodDevice:self layout:&layout
+	return [[HakiosMetalArgumentEncoder alloc] initWithHakiosDevice:self layout:&layout
 							      fromModule:NO];
 }
 
@@ -2507,7 +2507,7 @@ static NSData *rw_function_air(id function);
  * The layout is read out of the function's bitcode -- the one thing this port has that
  * Metal's reflection has not -- so the numbers are the module's own.
  */
-- (id)redwoodArgumentEncoderForFunction:(id)function bufferIndex:(NSUInteger)index
+- (id)hakiosArgumentEncoderForFunction:(id)function bufferIndex:(NSUInteger)index
 {
 	static SEL bitcode;
 
@@ -2547,7 +2547,7 @@ static NSData *rw_function_air(id function);
 		if (sets[i].metal_index != (unsigned)index) {
 			continue;
 		}
-		return [[RedwoodMetalArgumentEncoder alloc] initWithRedwoodDevice:self
+		return [[HakiosMetalArgumentEncoder alloc] initWithHakiosDevice:self
 									  layout:&sets[i]
 								      fromModule:YES];
 	}
@@ -2575,7 +2575,7 @@ static NSData *rw_function_air(id function);
 	id use = descriptor != nil ? [[descriptor retain] autorelease] :
 	    [[[MTLCommandQueueDescriptor alloc] init] autorelease];
 
-	return [[RedwoodMetalCommandQueue alloc] initWithRedwoodDevice:self descriptor:use];
+	return [[HakiosMetalCommandQueue alloc] initWithHakiosDevice:self descriptor:use];
 }
 
 /*
@@ -2674,7 +2674,7 @@ static NSData *rw_function_air(id function);
 	}
 	if (_mesa == NULL) {
 		return [self fail:error with:@"there is no GPU compiler here: either the Adreno "
-					     @"was not started (gpu=1) or libredwoodair.dylib "
+					     @"was not started (gpu=1) or libhakiosair.dylib "
 					     @"is missing"];
 	}
 	if (![function respondsToSelector:bitcode]) {
@@ -2699,7 +2699,7 @@ static NSData *rw_function_air(id function);
 		 * which construct it refused, and an application can act on that. */
 		return [self fail:error with:[NSString stringWithUTF8String:why]];
 	}
-	return [[RedwoodMetalComputePipeline alloc] initWithRedwoodDevice:self
+	return [[HakiosMetalComputePipeline alloc] initWithHakiosDevice:self
 								 compute:compute
 								    info:&info
 							      descriptor:descriptor];
@@ -2708,7 +2708,7 @@ static NSData *rw_function_air(id function);
 - (id)fail:(NSError **)error with:(NSString *)reason
 {
 	if (error != NULL) {
-		*error = [NSError errorWithDomain:@"RedwoodMetal" code:1
+		*error = [NSError errorWithDomain:@"HakiosMetal" code:1
 					 userInfo:@{ NSLocalizedDescriptionKey: reason }];
 	}
 	return nil;
@@ -2855,7 +2855,7 @@ static NSData *rw_function_air(id function);
  * The one method -[CAMetalLayer nextDrawable] asks of a device (docs/metal.md 10.46):
  * allocate_drawable_texture builds an ordinary MTLTextureDescriptor, sets its private
  * rotation/isDrawable/framebufferOnly/usage and sends this. The surface, its geometry and
- * every refusal live in src/redwooddrawable.m, because they answer CoreAnimation rather than
+ * every refusal live in src/hakiosdrawable.m, because they answer CoreAnimation rather than
  * Metal; what is left here is the object, which has to be of this class.
  *
  * The refusal is printed rather than returned silently, and that is not a style choice:
@@ -2897,12 +2897,12 @@ static NSData *rw_function_air(id function);
 		 */
 		id copy = (p == 0 && [d textureType] == MTLTextureType2D) ? [self newTextureWithDescriptor:d] : nil;
 
-		if (copy != nil && [copy isKindOfClass:[RedwoodMetalTexture class]]) {
+		if (copy != nil && [copy isKindOfClass:[HakiosMetalTexture class]]) {
 			const void *base = IOSurfaceGetBaseAddress((IOSurfaceRef)s);
 			size_t row = IOSurfaceGetBytesPerRow((IOSurfaceRef)s);
 
 			/* copied now, and again while its owner is still drawing into it (-mesaTexture) */
-			[(RedwoodMetalTexture *)copy copyFromSurface:(IOSurfaceRef)s];
+			[(HakiosMetalTexture *)copy copyFromSurface:(IOSurfaceRef)s];
 			if (base != NULL && row != 0) {
 				RW_AGAIN("a surface the GPU cannot take as it is, copied instead (%s)\n", why);
 				return copy;
@@ -2912,7 +2912,7 @@ static NSData *rw_function_air(id function);
 		RW_AGAIN("no drawable: %s\n", why);
 		return nil;
 	}
-	return [[RedwoodMetalTexture alloc] initWithRedwoodDevice:self
+	return [[HakiosMetalTexture alloc] initWithHakiosDevice:self
 							 texture:texture
 							   shape:&shape];
 }
@@ -2932,12 +2932,12 @@ static NSData *rw_function_air(id function);
 		       options:(NSUInteger)options
 		   deallocator:(void (^)(void *, NSUInteger))deallocator
 {
-	RedwoodMetalBuffer *buffer = [self newBufferWithBytes:bytes length:length options:options];
+	HakiosMetalBuffer *buffer = [self newBufferWithBytes:bytes length:length options:options];
 
 	RW_ONCE("newBufferWithBytesNoCopy: the caller's pages are copied, not shared (the kernel "
 		"cannot give a process's own memory to the GPU yet)\n");
 	if (buffer != nil && deallocator != NULL) {
-		RedwoodMetalDeallocNote *note = [RedwoodMetalDeallocNote new];
+		HakiosMetalDeallocNote *note = [HakiosMetalDeallocNote new];
 
 		note->_block = [deallocator copy];
 		note->_bytes = bytes;
@@ -3183,12 +3183,12 @@ static const struct { uint32_t chip; const char *name; } known_chips[] = {
 - (id)newBufferWithLength:(NSUInteger)length options:(NSUInteger)options
 {
 	(void)options;   /* every allocation here is CPU-visible; the buffer says so honestly */
-	return [[RedwoodMetalBuffer alloc] initWithDevice:self gpu:_gpu length:length];
+	return [[HakiosMetalBuffer alloc] initWithDevice:self gpu:_gpu length:length];
 }
 
 - (id)newBufferWithBytes:(const void *)bytes length:(NSUInteger)length options:(NSUInteger)options
 {
-	RedwoodMetalBuffer *buffer = [self newBufferWithLength:length options:options];
+	HakiosMetalBuffer *buffer = [self newBufferWithLength:length options:options];
 
 	if (buffer != nil && bytes != NULL && [buffer contents] != NULL) {
 		memcpy([buffer contents], bytes, length);
@@ -3205,7 +3205,7 @@ static const struct { uint32_t chip; const char *name; } known_chips[] = {
 
 @end
 
-@implementation RedwoodMetalBuffer
+@implementation HakiosMetalBuffer
 
 + (void)load
 {
@@ -3216,7 +3216,7 @@ static const struct { uint32_t chip; const char *name; } known_chips[] = {
 	}
 }
 
-- (instancetype)initWithDevice:(RedwoodMetalDevice *)device
+- (instancetype)initWithDevice:(HakiosMetalDevice *)device
 			   gpu:(io_connect_t)gpu
 			length:(NSUInteger)length
 {
@@ -3395,7 +3395,7 @@ static const struct { uint32_t chip; const char *name; } known_chips[] = {
 		   bytesPerRow:(NSUInteger)bytesPerRow
 {
 	(void)descriptor; (void)offset; (void)bytesPerRow;
-	RW_ONCE("redwoodmetal: a texture over a buffer was asked for; the contract lays a texture "
+	RW_ONCE("hakiosmetal: a texture over a buffer was asked for; the contract lays a texture "
 		"over an IOSurface and over memory of its own, but not over a buffer this driver "
 		"already holds\n");
 	return nil;
@@ -3413,7 +3413,7 @@ static const struct { uint32_t chip; const char *name; } known_chips[] = {
 
 @end
 
-@implementation RedwoodMetalTexture
+@implementation HakiosMetalTexture
 
 + (void)load
 {
@@ -3437,7 +3437,7 @@ static const struct { uint32_t chip; const char *name; } known_chips[] = {
 	}
 }
 
-- (instancetype)initWithRedwoodDevice:(RedwoodMetalDevice *)device
+- (instancetype)initWithHakiosDevice:(HakiosMetalDevice *)device
 			      texture:(struct rwa_texture *)texture
 				shape:(const struct rwa_texture_shape *)shape
 {
@@ -3641,7 +3641,7 @@ rw_surface_hash(IOSurfaceRef surface, size_t rows, size_t bytes)
 	   mipmapLevel:level slice:0];
 }
 
-- (BOOL)redwoodReadDepth:(float *)depth
+- (BOOL)hakiosReadDepth:(float *)depth
 		 stencil:(uint8_t *)stencil
 	      fromRegion:(MTLRegion)region
 {
@@ -3708,7 +3708,7 @@ rw_surface_hash(IOSurfaceRef surface, size_t rows, size_t bytes)
 	struct rwa_texture_shape shape = _shape;
 
 	shape.pixel_format = (unsigned)format;
-	return [[RedwoodMetalTexture alloc] initWithRedwoodDevice:_owner texture:view shape:&shape];
+	return [[HakiosMetalTexture alloc] initWithHakiosDevice:_owner texture:view shape:&shape];
 }
 - (id)newTextureViewWithPixelFormat:(NSUInteger)format
 			textureType:(NSUInteger)type
@@ -3807,9 +3807,9 @@ rw_surface_hash(IOSurfaceRef surface, size_t rows, size_t bytes)
 
 @end
 
-@implementation RedwoodMetalSampler
+@implementation HakiosMetalSampler
 
-- (instancetype)initWithRedwoodDevice:(RedwoodMetalDevice *)device
+- (instancetype)initWithHakiosDevice:(HakiosMetalDevice *)device
 			      sampler:(struct rwa_sampler *)sampler
 			   descriptor:(id)descriptor
 {
@@ -3838,7 +3838,7 @@ rw_surface_hash(IOSurfaceRef surface, size_t rows, size_t bytes)
 
 - (struct rwa_sampler *)mesaSampler { return _sampler; }
 
-- (void)setRedwoodState:(const struct rwa_sampler_state *)state { _state = *state; }
+- (void)setHakiosState:(const struct rwa_sampler_state *)state { _state = *state; }
 
 /*
  * This sampler with an encoder's own LOD range, -setFragmentSamplerState:lodMinClamp:lodMaxClamp:atIndex:,
@@ -3862,7 +3862,7 @@ rw_surface_hash(IOSurfaceRef surface, size_t rows, size_t bytes)
 	struct rwa_sampler_state state = _state;
 	state.lod_min = lodMin;
 	state.lod_max = lodMax;
-	struct rwa_sampler *sampler = MESA(sampler_create, [(RedwoodMetalDevice *)[self device] mesaDevice], &state,
+	struct rwa_sampler *sampler = MESA(sampler_create, [(HakiosMetalDevice *)[self device] mesaDevice], &state,
 					   why, sizeof(why));
 	if (sampler == NULL) {
 		RW_ONCE("a sampler with an encoder's LOD clamps: %s; the sampler's own range is used\n", why);
@@ -3882,9 +3882,9 @@ rw_surface_hash(IOSurfaceRef surface, size_t rows, size_t bytes)
 
 @end
 
-@implementation RedwoodMetalDepthStencilState
+@implementation HakiosMetalDepthStencilState
 
-- (instancetype)initWithRedwoodDevice:(RedwoodMetalDevice *)device
+- (instancetype)initWithHakiosDevice:(HakiosMetalDevice *)device
 				state:(struct rwa_depth_stencil *)state
 			   descriptor:(MTLDepthStencilDescriptor *)descriptor
 {
@@ -3952,9 +3952,9 @@ rw_surface_hash(IOSurfaceRef surface, size_t rows, size_t bytes)
 
 @end
 
-@implementation RedwoodMetalComputePipeline
+@implementation HakiosMetalComputePipeline
 
-- (instancetype)initWithRedwoodDevice:(RedwoodMetalDevice *)device
+- (instancetype)initWithHakiosDevice:(HakiosMetalDevice *)device
 			     compute:(struct rwa_compute *)compute
 				info:(const struct rwa_compute_info *)info
 			  descriptor:(id)descriptor
@@ -4003,9 +4003,9 @@ rw_surface_hash(IOSurfaceRef surface, size_t rows, size_t bytes)
 
 @end
 
-@implementation RedwoodMetalRenderPipeline
+@implementation HakiosMetalRenderPipeline
 
-- (instancetype)initWithRedwoodDevice:(RedwoodMetalDevice *)device
+- (instancetype)initWithHakiosDevice:(HakiosMetalDevice *)device
 			       render:(struct rwa_render *)render
 				 info:(const struct rwa_render_info *)info
 			   descriptor:(id)descriptor
@@ -4132,7 +4132,7 @@ rw_surface_hash(IOSurfaceRef surface, size_t rows, size_t bytes)
 
 @end
 
-@implementation RedwoodMetalWork
+@implementation HakiosMetalWork
 /*
  * Metal's command buffers keep what was encoded alive until it has run ("retained references"): CoreAnimation
  * releases a texture as soon as its draw is encoded. Unretained, such a texture was freed before the commit ran
@@ -4203,7 +4203,7 @@ rw_surface_hash(IOSurfaceRef surface, size_t rows, size_t bytes)
  * answer is to find out, not to run with a queue that silently blocks at 64.
  */
 static dispatch_semaphore_t
-redwood_queue_semaphore(id queue)
+hakios_queue_semaphore(id queue)
 {
 	static Ivar ivar;
 	static BOOL looked;
@@ -4230,7 +4230,7 @@ redwood_queue_semaphore(id queue)
  * descriptor that carried one reading back as nil. A Metal without the ivar is said out
  * loud once and falls back to this driver's own field. */
 static Ivar
-redwood_completion_ivar(void)
+hakios_completion_ivar(void)
 {
 	static Ivar ivar;
 	static BOOL looked;
@@ -4252,7 +4252,7 @@ redwood_completion_ivar(void)
 /* Apple's own "this buffer still owes a signal" flag, cleared when we pay, so that its
  * bookkeeping and ours cannot disagree about a debt that has been settled. */
 static void
-redwood_clear_semaphore_debt(id commandBuffer)
+hakios_clear_semaphore_debt(id commandBuffer)
 {
 	static Ivar ivar;
 	static BOOL looked;
@@ -4269,8 +4269,8 @@ redwood_clear_semaphore_debt(id commandBuffer)
 	}
 }
 
-@implementation RedwoodMetalCommandQueue {
-	RedwoodMetalDevice *_owner;
+@implementation HakiosMetalCommandQueue {
+	HakiosMetalDevice *_owner;
 	NSUInteger _outstanding;        /* buffers of this queue that still hold a slot */
 	NSUInteger _made, _returned;
 	/* What <MTLCommandQueueSPI> keeps about a queue and this driver cannot act on: the
@@ -4280,7 +4280,7 @@ redwood_clear_semaphore_debt(id commandBuffer)
 	dispatch_queue_t _completionQueue;   /* only used when Apple's own ivar is missing */
 }
 
-- (instancetype)initWithRedwoodDevice:(RedwoodMetalDevice *)device descriptor:(id)descriptor
+- (instancetype)initWithHakiosDevice:(HakiosMetalDevice *)device descriptor:(id)descriptor
 {
 	/* The initialiser IOGPUMetalCommandQueue itself sends to super (0x1ec16dabc). The
 	 * descriptor is not optional: the base validates it at its own line 137 and the first
@@ -4297,7 +4297,7 @@ redwood_clear_semaphore_debt(id commandBuffer)
 	         "(maxCommandBufferCount), and each one waits on the queue's semaphore in "
 	         "-[_MTLCommandBuffer initWithQueue:...]; this driver gives the slot back at "
 	         "-commit%s\n", (unsigned long)[self maxCommandBufferCount],
-	         redwood_queue_semaphore(self) != nil ? "" :
+	         hakios_queue_semaphore(self) != nil ? "" :
 	         ", EXCEPT that the semaphore was not found and it cannot");
 	return self;
 }
@@ -4306,16 +4306,16 @@ redwood_clear_semaphore_debt(id commandBuffer)
 
 /* What the queue itself thinks, for a test that wants the number rather than the
  * inference: how many command buffers of this queue still hold one of those slots. */
-- (NSUInteger)redwoodOutstandingCommandBuffers { return _outstanding; }
-- (NSUInteger)redwoodCommandBuffersMade        { return _made; }
+- (NSUInteger)hakiosOutstandingCommandBuffers { return _outstanding; }
+- (NSUInteger)hakiosCommandBuffersMade        { return _made; }
 
-- (void)redwoodTookSlot
+- (void)hakiosTookSlot
 {
 	_outstanding++;
 	_made++;
 }
 
-- (void)redwoodReturnedSlot
+- (void)hakiosReturnedSlot
 {
 	if (_outstanding > 0) {
 		_outstanding--;
@@ -4325,7 +4325,7 @@ redwood_clear_semaphore_debt(id commandBuffer)
 
 - (id)commandBuffer
 {
-	return [[[RedwoodMetalCommandBuffer alloc] initWithRedwoodQueue:self] autorelease];
+	return [[[HakiosMetalCommandBuffer alloc] initWithHakiosQueue:self] autorelease];
 }
 
 - (id)commandBufferWithUnretainedReferences
@@ -4420,7 +4420,7 @@ redwood_clear_semaphore_debt(id commandBuffer)
  * exactly why backboardd sets one: a completion handler that runs on a daemon's render
  * thread is a completion handler that can stall a frame.
  *
- * So this one is SERVED, not declined: the queue is kept, and -[RedwoodMetalCommandBuffer
+ * So this one is SERVED, not declined: the queue is kept, and -[HakiosMetalCommandBuffer
  * commit] delivers the scheduled and completed handlers on it (see the note there -- before
  * this they ran inline, at the moment they were added, which is before the work they are
  * about). It is kept in Apple's ivar rather than in one of ours so that a queue built from
@@ -4430,7 +4430,7 @@ redwood_clear_semaphore_debt(id commandBuffer)
  */
 - (void)setCompletionQueue:(dispatch_queue_t)queue
 {
-	Ivar ivar = redwood_completion_ivar();
+	Ivar ivar = hakios_completion_ivar();
 	dispatch_queue_t held = ivar != NULL ?
 	    (dispatch_queue_t)object_getIvar(self, ivar) : _completionQueue;
 
@@ -4449,9 +4449,9 @@ redwood_clear_semaphore_debt(id commandBuffer)
 /* What this driver reads when it has something to deliver. Not an override of -completionQueue
  * (the base class's getter reads the same ivar): this is here for the Metal where that ivar
  * is not, so that one missing ivar does not quietly send every handler to the wrong thread. */
-- (dispatch_queue_t)redwoodCompletionQueue
+- (dispatch_queue_t)hakiosCompletionQueue
 {
-	Ivar ivar = redwood_completion_ivar();
+	Ivar ivar = hakios_completion_ivar();
 
 	return ivar != NULL ? (dispatch_queue_t)object_getIvar(self, ivar) : _completionQueue;
 }
@@ -4482,7 +4482,7 @@ redwood_clear_semaphore_debt(id commandBuffer)
  *
  * Every boot log under logs/ was written by the old numbering and none of them is going to be
  * regenerated, so those numbers have to be DATED rather than reinterpreted. That is what the
- * banner in -initWithRedwoodQueue: below is for: it names the numbering of the log that carries
+ * banner in -initWithHakiosQueue: below is for: it names the numbering of the log that carries
  * it, and it is printed out of these constants, so the line cannot drift from what -status
  * answers. A log without that line is older than this change, and in it "status 6" is this
  * completion, "status 4" is a buffer that was only submitted, and 2 and 3 do not occur at all.
@@ -4506,8 +4506,8 @@ enum {
 	RW_CB_ERROR        = 5,
 };
 
-@implementation RedwoodMetalCommandBuffer {
-	RedwoodMetalCommandQueue *_queue;
+@implementation HakiosMetalCommandBuffer {
+	HakiosMetalCommandQueue *_queue;
 	NSMutableArray *_work;
 	NSError *_error;
 	NSUInteger _status;
@@ -4532,7 +4532,7 @@ enum {
  * The window server sends this to every command buffer it makes, and until it was answered the
  * boot of 22 October 01:51 ended it 78 times with
  *
- *   NSInvalidArgumentException: -[RedwoodMetalCommandBuffer setProtectionOptions:]:
+ *   NSInvalidArgumentException: -[HakiosMetalCommandBuffer setProtectionOptions:]:
  *   unrecognized selector sent to instance
  *
  * -- an uncaught Objective-C exception out of CA::WindowServer::IOMFBServer::thread_body, which
@@ -4567,11 +4567,11 @@ enum {
 	return _protectionOptions;
 }
 
-- (instancetype)initWithRedwoodQueue:(RedwoodMetalCommandQueue *)queue
+- (instancetype)initWithHakiosQueue:(HakiosMetalCommandQueue *)queue
 {
 	/* what IOGPUMetalCommandBuffer sends to super, retained references and no debug mode.
 	 * THIS CALL BLOCKS when the queue's semaphore is empty -- see the long note above
-	 * RedwoodMetalCommandQueue -- so by the time it returns, a slot is held and owed. */
+	 * HakiosMetalCommandQueue -- so by the time it returns, a slot is held and owed. */
 	self = [super initWithQueue:queue retainedReferences:YES synchronousDebugMode:NO];
 	if (self == nil) {
 		return nil;
@@ -4589,7 +4589,7 @@ enum {
 		(unsigned)RW_CB_COMPLETED, (unsigned)RW_CB_ERROR);
 	_status = RW_CB_ENQUEUED;   /* nothing is pending yet */
 	_owesSlot = YES;
-	[queue redwoodTookSlot];
+	[queue hakiosTookSlot];
 	return self;
 }
 
@@ -4599,7 +4599,7 @@ enum {
  * which is the case Apple's _needsCommandBufferSemaphoreSignal exists for and the one that
  * would otherwise lose a slot for the life of the process.
  */
-- (void)redwoodReturnSlot
+- (void)hakiosReturnSlot
 {
 	dispatch_semaphore_t semaphore;
 
@@ -4607,9 +4607,9 @@ enum {
 		return;
 	}
 	_owesSlot = NO;
-	redwood_clear_semaphore_debt(self);
-	[_queue redwoodReturnedSlot];
-	semaphore = redwood_queue_semaphore(_queue);
+	hakios_clear_semaphore_debt(self);
+	[_queue hakiosReturnedSlot];
+	semaphore = hakios_queue_semaphore(_queue);
 	if (semaphore != nil) {
 		dispatch_semaphore_signal(semaphore);
 	}
@@ -4617,7 +4617,7 @@ enum {
 
 - (void)dealloc
 {
-	[self redwoodReturnSlot];
+	[self hakiosReturnSlot];
 	[_work release];
 	[_error release];
 	[_scheduled release];
@@ -4635,7 +4635,7 @@ enum {
 
 - (id)computeCommandEncoder
 {
-	return [[[RedwoodMetalComputeEncoder alloc] initWithRedwoodCommandBuffer:self]
+	return [[[HakiosMetalComputeEncoder alloc] initWithHakiosCommandBuffer:self]
 		   autorelease];
 }
 
@@ -4645,7 +4645,7 @@ enum {
 		rw_print("a render pass needs a descriptor\n");
 		return nil;
 	}
-	return [[[RedwoodMetalRenderEncoder alloc] initWithRedwoodCommandBuffer:self
+	return [[[HakiosMetalRenderEncoder alloc] initWithHakiosCommandBuffer:self
 								    descriptor:descriptor]
 		   autorelease];
 }
@@ -4661,7 +4661,7 @@ enum {
  * caller, and these are the four that were still missing. */
 - (id)blitCommandEncoder
 {
-	return [[[RedwoodMetalBlitEncoder alloc] initWithRedwoodCommandBuffer:self] autorelease];
+	return [[[HakiosMetalBlitEncoder alloc] initWithHakiosCommandBuffer:self] autorelease];
 }
 - (id)blitCommandEncoderWithDescriptor:(id)descriptor
 {
@@ -4699,7 +4699,7 @@ enum {
 	return [self computeCommandEncoder];
 }
 
-- (void)recordWork:(RedwoodMetalWork *)work
+- (void)recordWork:(HakiosMetalWork *)work
 {
 	[work retainResources];
 	[_work addObject:work];
@@ -4707,11 +4707,11 @@ enum {
 
 - (void)enqueue { }
 
-/* One blit (RedwoodMetalBlitEncoder), at the commit, in its place among the draws and dispatches. */
+/* One blit (HakiosMetalBlitEncoder), at the commit, in its place among the draws and dispatches. */
 enum { RW_BLIT_TEXTURE = 1, RW_BLIT_BUFFER, RW_BLIT_FILL, RW_BLIT_TO_TEXTURE, RW_BLIT_TO_BUFFER, RW_BLIT_MIPMAPS };
 
 static BOOL
-rw_run_blit(RedwoodMetalWork *w, char *why, size_t size)
+rw_run_blit(HakiosMetalWork *w, char *why, size_t size)
 {
 	static unsigned said[8];
 
@@ -4765,7 +4765,7 @@ rw_run_blit(RedwoodMetalWork *w, char *why, size_t size)
 
 	rw_pipe_enter();
 	_status = RW_CB_COMMITTED;
-	for (RedwoodMetalWork *work in _work) {
+	for (HakiosMetalWork *work in _work) {
 		if (work->blit != 0) {
 			if (!rw_run_blit(work, why, sizeof(why))) {
 				rw_print("a blit (kind %u) failed: %s\n", work->blit, why);
@@ -4855,7 +4855,7 @@ rw_run_blit(RedwoodMetalWork *w, char *why, size_t size)
 	if (mesa.draw_wait != NULL && mesa.finish != NULL && [_work count] != 0 &&
 	    MESA(finish, [[_queue device] mesaDevice], why, sizeof(why)) != 0) {
 		rw_print("the command buffer's work did not finish: %s\n", why);
-		_error = [[NSError errorWithDomain:@"RedwoodMetal" code:3
+		_error = [[NSError errorWithDomain:@"HakiosMetal" code:3
 					  userInfo:@{ NSLocalizedDescriptionKey: [NSString stringWithUTF8String:why] }] retain];
 		_status = RW_CB_ERROR;
 		goto done;
@@ -4866,10 +4866,10 @@ done:
 	/* The queue's slot goes back here and on every way out of this method, a failed draw
 	 * included: a buffer that errored is as finished as one that drew, and a slot kept
 	 * because of an error would turn one bad draw into a queue that blocks for ever. */
-	[self redwoodReturnSlot];
+	[self hakiosReturnSlot];
 	/* and only then the handlers, so that a handler which makes the next command buffer
 	 * is not waiting for a slot this one still holds */
-	[self redwoodDeliverHandlers];
+	[self hakiosDeliverHandlers];
 }
 
 /* A draw, built out of what the encoder recorded. Separate from the dispatch loop because the
@@ -4929,7 +4929,7 @@ rw_bisect_skipped_group(void)
 	return phase;
 }
 
-- (BOOL)runDraw:(RedwoodMetalWork *)work why:(char *)why size:(size_t)size
+- (BOOL)runDraw:(HakiosMetalWork *)work why:(char *)why size:(size_t)size
 {
 	struct rwa_texture *color[8] = { NULL };
 	struct rwa_buffer *vertex_buffers[RW_MAX_BUFFERS] = { NULL };
@@ -4947,7 +4947,7 @@ rw_bisect_skipped_group(void)
 	{
 		int skipped = rw_bisect_skipped_group();
 
-		if (skipped >= 0 && work->render != nil && ((RedwoodMetalRenderPipeline *)work->render)->_bisectGroup == (unsigned)skipped) {
+		if (skipped >= 0 && work->render != nil && ((HakiosMetalRenderPipeline *)work->render)->_bisectGroup == (unsigned)skipped) {
 			return YES;
 		}
 	}
@@ -4958,7 +4958,7 @@ rw_bisect_skipped_group(void)
 	 * next to no fragments -- which says whether the vertex or the fragment stage stops the GPU. */
 	BOOL tiny = NO;
 	if (work->render != nil) {
-		const char *names = ((RedwoodMetalRenderPipeline *)work->render)->_names;
+		const char *names = ((HakiosMetalRenderPipeline *)work->render)->_names;
 		if (rw_draw_chosen("metal_skip=", names, work->vertexCount)) {
 			return YES;
 		}
@@ -5118,7 +5118,7 @@ rw_bisect_skipped_group(void)
 	if (sync) {
 		rw_print("sync draw %s (%s): %u colours (formats %lu %lu %lu), %u vertices\n",
 		         [[work->pipeline label] UTF8String] ?: "?",
-		         work->render != nil ? ((RedwoodMetalRenderPipeline *)work->render)->_names : "-", work->colorCount,
+		         work->render != nil ? ((HakiosMetalRenderPipeline *)work->render)->_names : "-", work->colorCount,
 		         work->colorCount > 0 ? (unsigned long)[work->color[0] pixelFormat] : 0ul,
 		         work->colorCount > 1 ? (unsigned long)[work->color[1] pixelFormat] : 0ul,
 		         work->colorCount > 2 ? (unsigned long)[work->color[2] pixelFormat] : 0ul,
@@ -5163,7 +5163,7 @@ rw_bisect_skipped_group(void)
 	rw_pipe_leave();
 	if (unfinished != 0) {
 		rw_print("THE GPU DID NOT FINISH: %s\n", why);
-		_error = [[NSError errorWithDomain:@"RedwoodMetal" code:3
+		_error = [[NSError errorWithDomain:@"HakiosMetal" code:3
 					  userInfo:@{ NSLocalizedDescriptionKey:
 						      [NSString stringWithUTF8String:why] }] retain];
 		_status = RW_CB_ERROR;
@@ -5192,9 +5192,9 @@ rw_bisect_skipped_group(void)
  * once rather than dropped: Metal calls that undefined, and losing it would be the kind of
  * silence this driver is trying to stop having.
  */
-- (void)redwoodDeliver:(void (^)(id))handler
+- (void)hakiosDeliver:(void (^)(id))handler
 {
-	dispatch_queue_t queue = [_queue redwoodCompletionQueue];
+	dispatch_queue_t queue = [_queue hakiosCompletionQueue];
 
 	if (queue != nil) {
 		/* dispatch_async copies the block, which retains both this buffer and the
@@ -5213,7 +5213,7 @@ rw_bisect_skipped_group(void)
 	/* scheduled or further, an error included (3, 4, 5): the work this handler is about has
 	 * already run, so it is delivered rather than kept */
 	if (_status >= RW_CB_SCHEDULED) {
-		[self redwoodDeliver:handler];
+		[self hakiosDeliver:handler];
 		return;
 	}
 	if (_scheduled == nil) {
@@ -5228,7 +5228,7 @@ rw_bisect_skipped_group(void)
 		return;
 	}
 	if (_status >= RW_CB_SCHEDULED) {
-		[self redwoodDeliver:handler];
+		[self hakiosDeliver:handler];
 		return;
 	}
 	if (_completed == nil) {
@@ -5239,7 +5239,7 @@ rw_bisect_skipped_group(void)
 
 /* Called from the one place the work is done. The order is Metal's: scheduled first, then
  * the fence, then completed. */
-- (void)redwoodDeliverHandlers
+- (void)hakiosDeliverHandlers
 {
 	NSArray *scheduled = _scheduled;
 	NSArray *completed = _completed;
@@ -5249,7 +5249,7 @@ rw_bisect_skipped_group(void)
 	_completed = nil;
 	_signals = nil;
 	for (id handler in scheduled) {
-		[self redwoodDeliver:(void (^)(id))handler];
+		[self hakiosDeliver:(void (^)(id))handler];
 	}
 	if ([signals count] > 0) {
 		[self waitUntilCompleted];
@@ -5272,7 +5272,7 @@ rw_bisect_skipped_group(void)
 		[self waitUntilCompleted];
 	}
 	for (id handler in completed) {
-		[self redwoodDeliver:(void (^)(id))handler];
+		[self hakiosDeliver:(void (^)(id))handler];
 	}
 	[scheduled release];
 	[completed release];
@@ -5312,9 +5312,9 @@ rw_bisect_skipped_group(void)
 
 @end
 
-@implementation RedwoodMetalRenderEncoder {
-	RedwoodMetalCommandBuffer *_commandBuffer;   /* not retained: it owns the encoder */
-	RedwoodMetalRenderPipeline *_pipeline;
+@implementation HakiosMetalRenderEncoder {
+	HakiosMetalCommandBuffer *_commandBuffer;   /* not retained: it owns the encoder */
+	HakiosMetalRenderPipeline *_pipeline;
 	id _color[8];
 	unsigned _colorCount;
 	/* each attachment's MTLRenderPassColorAttachmentDescriptor level and slice: the window server's
@@ -5353,7 +5353,7 @@ rw_bisect_skipped_group(void)
 	BOOL _complained;
 }
 
-- (instancetype)initWithRedwoodCommandBuffer:(RedwoodMetalCommandBuffer *)commandBuffer
+- (instancetype)initWithHakiosCommandBuffer:(HakiosMetalCommandBuffer *)commandBuffer
 				  descriptor:(MTLRenderPassDescriptor *)descriptor
 {
 	self = [super initWithCommandBuffer:commandBuffer];
@@ -5593,7 +5593,7 @@ rw_bisect_skipped_group(void)
  * nil, and the library draws with its own zeroed state, which is the same thing. */
 - (void)setDepthStencilState:(id)state
 {
-	if (state != nil && ![state isKindOfClass:[RedwoodMetalDepthStencilState class]]) {
+	if (state != nil && ![state isKindOfClass:[HakiosMetalDepthStencilState class]]) {
 		rw_print("this depth/stencil state is a %s and not one of ours, so "
 		         "it cannot be bound; this pass draws with no depth test\n",
 		         class_getName(object_getClass(state)));
@@ -5616,7 +5616,7 @@ rw_bisect_skipped_group(void)
      instanceCount:(NSUInteger)instances
       baseInstance:(NSUInteger)baseInstance
 {
-	RedwoodMetalWork *work = [[RedwoodMetalWork alloc] init];
+	HakiosMetalWork *work = [[HakiosMetalWork alloc] init];
 
 	if (_pipeline == nil || (_colorCount == 0 && _depth == nil)) {
 		rw_print("this draw has %s and is dropped\n",
@@ -6162,7 +6162,7 @@ rw_bisect_skipped_group(void)
  * Tessellation: the library has no tessellator, so a patch draw records nothing. Said out
  * loud because a draw that silently does nothing is the one failure this driver has already
  * paid for twice (docs/metal.md 10.21, 10.26). */
-- (void)redwoodNoTessellation
+- (void)hakiosNoTessellation
 {
 	RW_ONCE("tessellation is not implemented; this patch draw records "
 		"nothing\n");
@@ -6177,7 +6177,7 @@ patchIndexBufferOffset:(NSUInteger)offset
 {
 	(void)controlPoints; (void)start; (void)count; (void)indexBuffer; (void)offset;
 	(void)instances; (void)baseInstance;
-	[self redwoodNoTessellation];
+	[self hakiosNoTessellation];
 }
 - (void)drawPatches:(NSUInteger)controlPoints
    patchIndexBuffer:(id)indexBuffer
@@ -6187,7 +6187,7 @@ indirectBufferOffset:(NSUInteger)indirectOffset
 {
 	(void)controlPoints; (void)indexBuffer; (void)offset; (void)indirectBuffer;
 	(void)indirectOffset;
-	[self redwoodNoTessellation];
+	[self hakiosNoTessellation];
 }
 - (void)drawIndexedPatches:(NSUInteger)controlPoints
 		patchStart:(NSUInteger)start
@@ -6202,7 +6202,7 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 	(void)controlPoints; (void)start; (void)count; (void)indexBuffer; (void)offset;
 	(void)controlPointBuffer; (void)controlPointOffset; (void)instances;
 	(void)baseInstance;
-	[self redwoodNoTessellation];
+	[self hakiosNoTessellation];
 }
 - (void)drawIndexedPatches:(NSUInteger)controlPoints
 	  patchIndexBuffer:(id)indexBuffer
@@ -6214,25 +6214,25 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 {
 	(void)controlPoints; (void)indexBuffer; (void)offset; (void)controlPointBuffer;
 	(void)controlPointOffset; (void)indirectBuffer; (void)indirectOffset;
-	[self redwoodNoTessellation];
+	[self hakiosNoTessellation];
 }
 - (void)setTessellationFactorBuffer:(id)buffer
 			     offset:(NSUInteger)offset
 		     instanceStride:(NSUInteger)stride
 {
 	(void)buffer; (void)offset; (void)stride;
-	[self redwoodNoTessellation];
+	[self hakiosNoTessellation];
 }
 - (void)setTessellationFactorScale:(float)scale
 {
 	(void)scale;
-	[self redwoodNoTessellation];
+	[self hakiosNoTessellation];
 }
 
 /* Indirect command buffers: a buffer of commands the GPU reads for itself. The device
  * answers no to every indirect-command-buffer query, so this is a path a correct caller
  * does not take; the draws in it would be lost silently if it did. */
-- (void)redwoodNoIndirectCommands
+- (void)hakiosNoIndirectCommands
 {
 	RW_ONCE("indirect command buffers are not implemented; the commands in "
 		"this one are not executed\n");
@@ -6240,21 +6240,21 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 - (void)executeCommandsInBuffer:(id)buffer withRange:(NSRange)range
 {
 	(void)buffer; (void)range;
-	[self redwoodNoIndirectCommands];
+	[self hakiosNoIndirectCommands];
 }
 - (void)executeCommandsInBuffer:(id)buffer
 		 indirectBuffer:(id)indirectBuffer
 	   indirectBufferOffset:(NSUInteger)offset
 {
 	(void)buffer; (void)indirectBuffer; (void)offset;
-	[self redwoodNoIndirectCommands];
+	[self hakiosNoIndirectCommands];
 }
 
 /* Tile shading and imageblocks: a whole second pipeline kind (a tile function that runs over
  * the pass's imageblock), which this driver does not have. Every binding of it is refused
  * together, because one of them answering and the rest not would be worse than all of them
  * refusing: a tile dispatch would then run with half its bindings. */
-- (void)redwoodNoTileShading
+- (void)hakiosNoTileShading
 {
 	RW_ONCE("tile shading and imageblocks are not implemented; this tile "
 		"binding or dispatch is dropped\n");
@@ -6262,51 +6262,51 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 - (void)dispatchThreadsPerTile:(MTLSize)size
 {
 	(void)size;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 - (void)setThreadgroupMemoryLength:(NSUInteger)length
 			    offset:(NSUInteger)offset
 			   atIndex:(NSUInteger)index
 {
 	(void)length; (void)offset; (void)index;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 - (void)setTileBuffer:(id)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index
 {
 	(void)buffer; (void)offset; (void)index;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 - (void)setTileBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)index
 {
 	(void)offset; (void)index;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 - (void)setTileBuffers:(const id *)buffers
 	       offsets:(const NSUInteger *)offsets
 	     withRange:(NSRange)range
 {
 	(void)buffers; (void)offsets; (void)range;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 - (void)setTileBytes:(const void *)bytes length:(NSUInteger)length atIndex:(NSUInteger)index
 {
 	(void)bytes; (void)length; (void)index;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 - (void)setTileTexture:(id)texture atIndex:(NSUInteger)index
 {
 	(void)texture; (void)index;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 - (void)setTileTextures:(const id *)textures withRange:(NSRange)range
 {
 	(void)textures; (void)range;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 - (void)setTileSamplerState:(id)sampler atIndex:(NSUInteger)index
 {
 	(void)sampler; (void)index;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 - (void)setTileSamplerState:(id)sampler
 		lodMinClamp:(float)lodMin
@@ -6314,12 +6314,12 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 		    atIndex:(NSUInteger)index
 {
 	(void)sampler; (void)lodMin; (void)lodMax; (void)index;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 - (void)setTileSamplerStates:(const id *)samplers withRange:(NSRange)range
 {
 	(void)samplers; (void)range;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 - (void)setTileSamplerStates:(const id *)samplers
 		lodMinClamps:(const float *)lodMin
@@ -6327,13 +6327,13 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 		   withRange:(NSRange)range
 {
 	(void)samplers; (void)lodMin; (void)lodMax; (void)range;
-	[self redwoodNoTileShading];
+	[self hakiosNoTileShading];
 }
 
 /* Function tables: pointers to shader functions, which an AIR module of ours never names
  * and the device answers no to (no ray tracing, no function pointers). A table bound here
  * would be a table a shader cannot call. */
-- (void)redwoodNoFunctionTables
+- (void)hakiosNoFunctionTables
 {
 	RW_ONCE("visible and intersection function tables are not implemented; "
 		"this binding is dropped\n");
@@ -6341,63 +6341,63 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 - (void)setVertexVisibleFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setVertexVisibleFunctionTables:(const id *)tables withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setFragmentVisibleFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setFragmentVisibleFunctionTables:(const id *)tables withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setTileVisibleFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setTileVisibleFunctionTables:(const id *)tables withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setVertexIntersectionFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setVertexIntersectionFunctionTables:(const id *)tables withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setFragmentIntersectionFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setFragmentIntersectionFunctionTables:(const id *)tables
 			      withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setTileIntersectionFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setTileIntersectionFunctionTables:(const id *)tables withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 
 /* A line width other than 1 would change the picture, so it is said; the rasterizer this
@@ -6438,7 +6438,7 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
  * them. Each entry is one of Apple's ABSTRACT methods -- a body that calls
  * doesNotRecognizeSelector: -- and that is the trap docs/metal.md 10.1 was written about:
  * `respondsToSelector:` answers YES, the method list lists it, and the abort when it is
- * called names the RECEIVER, so the log would read "-[RedwoodMetalRenderEncoder
+ * called names the RECEIVER, so the log would read "-[HakiosMetalRenderEncoder
  * setMeshTexture:atIndex:]: unrecognized selector" and send the next reader looking for a
  * method that is not the problem. An entry in a method table is not behaviour, and the only
  * way to tell these apart from working methods is to read the bodies out of the cache
@@ -6452,7 +6452,7 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
  * together for the same reason the tile bindings are: half of a stage's bindings arriving
  * would be worse than none.
  */
-- (void)redwoodNoMeshStages
+- (void)hakiosNoMeshStages
 {
 	RW_ONCE("mesh and object shader stages are not implemented (the device "
 		"answers no to them); this binding is dropped\n");
@@ -6460,41 +6460,41 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 - (void)setObjectBuffer:(id)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index
 {
 	(void)buffer; (void)offset; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)index
 {
 	(void)offset; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectBuffers:(const id *)buffers
 		 offsets:(const NSUInteger *)offsets
 	       withRange:(NSRange)range
 {
 	(void)buffers; (void)offsets; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectBytes:(const void *)bytes
 		length:(NSUInteger)length
 	       atIndex:(NSUInteger)index
 {
 	(void)bytes; (void)length; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectTexture:(id)texture atIndex:(NSUInteger)index
 {
 	(void)texture; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectTextures:(const id *)textures withRange:(NSRange)range
 {
 	(void)textures; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectSamplerState:(id)sampler atIndex:(NSUInteger)index
 {
 	(void)sampler; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectSamplerState:(id)sampler
 		  lodMinClamp:(float)lodMin
@@ -6502,12 +6502,12 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 		      atIndex:(NSUInteger)index
 {
 	(void)sampler; (void)lodMin; (void)lodMax; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectSamplerStates:(const id *)samplers withRange:(NSRange)range
 {
 	(void)samplers; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectSamplerStates:(const id *)samplers
 		  lodMinClamps:(const float *)lodMin
@@ -6515,64 +6515,64 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 		     withRange:(NSRange)range
 {
 	(void)samplers; (void)lodMin; (void)lodMax; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectThreadgroupMemoryLength:(NSUInteger)length atIndex:(NSUInteger)index
 {
 	(void)length; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectVisibleFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectVisibleFunctionTables:(const id *)tables withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectIntersectionFunctionTables:(const id *)tables withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshBuffer:(id)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index
 {
 	(void)buffer; (void)offset; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)index
 {
 	(void)offset; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshBuffers:(const id *)buffers
 	       offsets:(const NSUInteger *)offsets
 	     withRange:(NSRange)range
 {
 	(void)buffers; (void)offsets; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshBytes:(const void *)bytes length:(NSUInteger)length atIndex:(NSUInteger)index
 {
 	(void)bytes; (void)length; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshTexture:(id)texture atIndex:(NSUInteger)index
 {
 	(void)texture; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshTextures:(const id *)textures withRange:(NSRange)range
 {
 	(void)textures; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshSamplerState:(id)sampler atIndex:(NSUInteger)index
 {
 	(void)sampler; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshSamplerState:(id)sampler
 		lodMinClamp:(float)lodMin
@@ -6580,12 +6580,12 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 		    atIndex:(NSUInteger)index
 {
 	(void)sampler; (void)lodMin; (void)lodMax; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshSamplerStates:(const id *)samplers withRange:(NSRange)range
 {
 	(void)samplers; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshSamplerStates:(const id *)samplers
 		lodMinClamps:(const float *)lodMin
@@ -6593,22 +6593,22 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 		   withRange:(NSRange)range
 {
 	(void)samplers; (void)lodMin; (void)lodMax; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshVisibleFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshVisibleFunctionTables:(const id *)tables withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshIntersectionFunctionTables:(const id *)tables withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 /*
  * The last four of the mesh group are OPTIONAL members of <MTLRenderCommandEncoderSPI>, and
@@ -6621,22 +6621,22 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 - (void)setMeshIntersectionFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectIntersectionFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setMeshAccelerationStructure:(id)structure atBufferIndex:(NSUInteger)index
 {
 	(void)structure; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 - (void)setObjectAccelerationStructure:(id)structure atBufferIndex:(NSUInteger)index
 {
 	(void)structure; (void)index;
-	[self redwoodNoMeshStages];
+	[self hakiosNoMeshStages];
 }
 
 /* A split handler is called when Metal splits one render pass into several submissions,
@@ -6692,7 +6692,7 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 {
 	/* a pass that drew nothing still clears what it said it clears */
 	if (!_drew && (_clearMask != 0 || _clearsDepth || _clearsStencil)) {
-		RedwoodMetalWork *work = [[RedwoodMetalWork alloc] init];
+		HakiosMetalWork *work = [[HakiosMetalWork alloc] init];
 
 		work->clearOnly = YES;
 		work->colorCount = _colorCount;
@@ -6721,7 +6721,7 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 			_resolveTo[i] = nil;
 			continue;
 		}
-		RedwoodMetalWork *w = [[RedwoodMetalWork alloc] init];
+		HakiosMetalWork *w = [[HakiosMetalWork alloc] init];
 		unsigned fw = (unsigned)MAX([from width] >> _colorLevel[i], 1ul);
 		unsigned fh = (unsigned)MAX([from height] >> _colorLevel[i], 1ul);
 		unsigned tw = (unsigned)MAX([to width] >> _resolveLevel[i], 1ul);
@@ -6754,11 +6754,11 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
  * its place (rw_run_blit, the compiler library's rwa_texture_copy and the rest). What MTLBlitCommandEncoder has that is
  * not here is answered by +resolveInstanceMethod: below, said once by name, rather than aborting the caller.
  */
-@implementation RedwoodMetalBlitEncoder {
-	RedwoodMetalCommandBuffer *_commandBuffer;   /* not retained: it owns the encoder's life */
+@implementation HakiosMetalBlitEncoder {
+	HakiosMetalCommandBuffer *_commandBuffer;   /* not retained: it owns the encoder's life */
 }
 
-- (instancetype)initWithRedwoodCommandBuffer:(RedwoodMetalCommandBuffer *)commandBuffer
+- (instancetype)initWithHakiosCommandBuffer:(HakiosMetalCommandBuffer *)commandBuffer
 {
 	self = [super initWithCommandBuffer:commandBuffer];
 	if (self == nil) {
@@ -6770,7 +6770,7 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 
 - (id)device { return [_commandBuffer device]; }
 
-- (void)record:(RedwoodMetalWork *)work
+- (void)record:(HakiosMetalWork *)work
 {
 	[_commandBuffer recordWork:work];
 	[work release];
@@ -6781,7 +6781,7 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
        destinationSlice:(NSUInteger)destinationSlice destinationLevel:(NSUInteger)destinationLevel
       destinationOrigin:(MTLOrigin)destinationOrigin
 {
-	RedwoodMetalWork *w = [[RedwoodMetalWork alloc] init];
+	HakiosMetalWork *w = [[HakiosMetalWork alloc] init];
 
 	w->blit = RW_BLIT_TEXTURE;
 	w->blitFrom = source;
@@ -6842,7 +6842,7 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 - (void)copyFromBuffer:(id)source sourceOffset:(NSUInteger)sourceOffset toBuffer:(id)destination
      destinationOffset:(NSUInteger)destinationOffset size:(NSUInteger)size
 {
-	RedwoodMetalWork *w = [[RedwoodMetalWork alloc] init];
+	HakiosMetalWork *w = [[HakiosMetalWork alloc] init];
 
 	w->blit = RW_BLIT_BUFFER;
 	w->blitFrom = source;
@@ -6855,7 +6855,7 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
 
 - (void)fillBuffer:(id)buffer range:(NSRange)range value:(uint8_t)value
 {
-	RedwoodMetalWork *w = [[RedwoodMetalWork alloc] init];
+	HakiosMetalWork *w = [[HakiosMetalWork alloc] init];
 
 	w->blit = RW_BLIT_FILL;
 	w->blitTo = buffer;
@@ -6869,7 +6869,7 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
     sourceBytesPerImage:(NSUInteger)bytesPerImage sourceSize:(MTLSize)size toTexture:(id)destination
        destinationSlice:(NSUInteger)slice destinationLevel:(NSUInteger)level destinationOrigin:(MTLOrigin)origin
 {
-	RedwoodMetalWork *w = [[RedwoodMetalWork alloc] init];
+	HakiosMetalWork *w = [[HakiosMetalWork alloc] init];
 
 	w->blit = RW_BLIT_TO_TEXTURE;
 	w->blitFrom = source;
@@ -6904,7 +6904,7 @@ controlPointIndexBufferOffset:(NSUInteger)controlPointOffset
       destinationOffset:(NSUInteger)offset destinationBytesPerRow:(NSUInteger)bytesPerRow
 destinationBytesPerImage:(NSUInteger)bytesPerImage
 {
-	RedwoodMetalWork *w = [[RedwoodMetalWork alloc] init];
+	HakiosMetalWork *w = [[HakiosMetalWork alloc] init];
 
 	w->blit = RW_BLIT_TO_BUFFER;
 	w->blitFrom = source;
@@ -6936,7 +6936,7 @@ destinationBytesPerImage:(NSUInteger)bytesPerImage options:(NSUInteger)options
 
 - (void)generateMipmapsForTexture:(id)texture
 {
-	RedwoodMetalWork *w = [[RedwoodMetalWork alloc] init];
+	HakiosMetalWork *w = [[HakiosMetalWork alloc] init];
 
 	w->blit = RW_BLIT_MIPMAPS;
 	w->blitTo = texture;
@@ -6982,9 +6982,9 @@ rw_blit_unknown(id self, SEL sel, ...)
 
 @end
 
-@implementation RedwoodMetalComputeEncoder {
-	RedwoodMetalCommandBuffer *_commandBuffer;   /* not retained: it owns the encoder's life */
-	RedwoodMetalComputePipeline *_pipeline;
+@implementation HakiosMetalComputeEncoder {
+	HakiosMetalCommandBuffer *_commandBuffer;   /* not retained: it owns the encoder's life */
+	HakiosMetalComputePipeline *_pipeline;
 	id _buffers[RW_MAX_BUFFERS];
 	NSUInteger _offsets[RW_MAX_BUFFERS];
 	id _textures[RW_MAX_BUFFERS];
@@ -6994,7 +6994,7 @@ rw_blit_unknown(id self, SEL sel, ...)
 	BOOL _complained;
 }
 
-- (instancetype)initWithRedwoodCommandBuffer:(RedwoodMetalCommandBuffer *)commandBuffer
+- (instancetype)initWithHakiosCommandBuffer:(HakiosMetalCommandBuffer *)commandBuffer
 {
 	/* the initialiser IOGPUMetalCommandEncoder sends to super (0x1ec171d14 -> 0x181a1ee6c) */
 	self = [super initWithCommandBuffer:commandBuffer];
@@ -7102,7 +7102,7 @@ rw_blit_unknown(id self, SEL sel, ...)
 
 - (void)dispatchThreadgroups:(MTLSize)groups threadsPerThreadgroup:(MTLSize)size
 {
-	RedwoodMetalWork *work = [[RedwoodMetalWork alloc] init];
+	HakiosMetalWork *work = [[HakiosMetalWork alloc] init];
 
 	if (_pipeline == nil || _complained) {
 		rw_print("this dispatch has %s and is dropped\n",
@@ -7267,7 +7267,7 @@ rw_blit_unknown(id self, SEL sel, ...)
 }
 /* The stage-in region is for a kernel whose arguments arrive as [[stage_in]] -- the
  * non-uniform-grid feature. Nothing in the AIR this driver compiles declares one. */
-- (void)redwoodNoStageIn
+- (void)hakiosNoStageIn
 {
 	RW_ONCE("a kernel stage-in region is not implemented; the dispatch "
 		"covers the whole grid it was given\n");
@@ -7275,13 +7275,13 @@ rw_blit_unknown(id self, SEL sel, ...)
 - (void)setStageInRegion:(MTLRegion)region
 {
 	(void)region;
-	[self redwoodNoStageIn];
+	[self hakiosNoStageIn];
 }
 - (void)setStageInRegionWithIndirectBuffer:(id)buffer
 		      indirectBufferOffset:(NSUInteger)offset
 {
 	(void)buffer; (void)offset;
-	[self redwoodNoStageIn];
+	[self hakiosNoStageIn];
 }
 - (void)setImageblockWidth:(NSUInteger)width height:(NSUInteger)height
 {
@@ -7295,7 +7295,7 @@ rw_blit_unknown(id self, SEL sel, ...)
  * library decides that for itself and there is nothing here to turn off. */
 - (void)setThreadgroupPackingDisabled:(BOOL)disabled { (void)disabled; }
 
-- (void)redwoodNoFunctionTables
+- (void)hakiosNoFunctionTables
 {
 	RW_ONCE("visible and intersection function tables are not implemented; "
 		"this binding is dropped\n");
@@ -7303,22 +7303,22 @@ rw_blit_unknown(id self, SEL sel, ...)
 - (void)setVisibleFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setVisibleFunctionTables:(const id *)tables withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setIntersectionFunctionTable:(id)table atBufferIndex:(NSUInteger)index
 {
 	(void)table; (void)index;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 - (void)setIntersectionFunctionTables:(const id *)tables withBufferRange:(NSRange)range
 {
 	(void)tables; (void)range;
-	[self redwoodNoFunctionTables];
+	[self hakiosNoFunctionTables];
 }
 
 /* The same as the render encoder's, for the same measured reason: the superclass retains the
@@ -7362,12 +7362,12 @@ rw_blit_unknown(id self, SEL sel, ...)
  * which matters because the application allocates its buffer from them and then encodes
  * at multiples of them.
  */
-@implementation RedwoodMetalArgumentEncoder {
-	RedwoodMetalDevice *_owner;         /* not retained: the device owns everything here */
+@implementation HakiosMetalArgumentEncoder {
+	HakiosMetalDevice *_owner;         /* not retained: the device owns everything here */
 	NSString *_label;
 	struct rwa_argbuf_layout _layout;
 	BOOL _fromModule;                   /* the layout came from a shader, not descriptors */
-	RedwoodMetalBuffer *_destination;   /* what -setArgumentBuffer:offset: named */
+	HakiosMetalBuffer *_destination;   /* what -setArgumentBuffer:offset: named */
 	NSUInteger _offset;
 	BOOL _complained;
 }
@@ -7386,7 +7386,7 @@ rw_blit_unknown(id self, SEL sel, ...)
 	}
 }
 
-- (instancetype)initWithRedwoodDevice:(RedwoodMetalDevice *)device
+- (instancetype)initWithHakiosDevice:(HakiosMetalDevice *)device
 			       layout:(const struct rwa_argbuf_layout *)layout
 			   fromModule:(BOOL)fromModule
 {
@@ -7424,9 +7424,9 @@ rw_blit_unknown(id self, SEL sel, ...)
 /* Not part of MTLArgumentEncoder: what this encoder is for, so a test can read back the
  * mapping between Metal's [[id(n)]] and the index the GPU is programmed with instead of
  * trusting it. Metal's own pipeline reflection would report the same thing. */
-- (NSUInteger)redwoodMemberCount { return _layout.member_count; }
-- (NSUInteger)redwoodMetalIndex  { return _layout.metal_index; }
-- (BOOL)redwoodMember:(NSUInteger)i id:(NSUInteger *)mid kind:(NSUInteger *)kind
+- (NSUInteger)hakiosMemberCount { return _layout.member_count; }
+- (NSUInteger)hakiosMetalIndex  { return _layout.metal_index; }
+- (BOOL)hakiosMember:(NSUInteger)i id:(NSUInteger *)mid kind:(NSUInteger *)kind
 		index:(NSUInteger *)index
 {
 	if (i >= _layout.member_count) {
@@ -7452,7 +7452,7 @@ rw_blit_unknown(id self, SEL sel, ...)
  */
 - (void)setArgumentBuffer:(id)buffer offset:(NSUInteger)offset
 {
-	if (buffer != nil && ![buffer isKindOfClass:[RedwoodMetalBuffer class]]) {
+	if (buffer != nil && ![buffer isKindOfClass:[HakiosMetalBuffer class]]) {
 		rw_print("the argument buffer is a %s and not one of ours, so "
 		         "nothing can be encoded into it\n",
 		         class_getName(object_getClass(buffer)));
@@ -7501,7 +7501,7 @@ rw_blit_unknown(id self, SEL sel, ...)
 /* Whether this encoder is in a state to record, said once per site: an id past the set's
  * own members is the mistake worth naming, because Metal would write a handle into the
  * buffer and the shader would read a descriptor that is not there. */
-- (BOOL)redwoodReady:(NSUInteger)index for:(const char *)what
+- (BOOL)hakiosReady:(NSUInteger)index for:(const char *)what
 {
 	if (_destination == nil) {
 		if (!_complained) {
@@ -7540,10 +7540,10 @@ rw_blit_unknown(id self, SEL sel, ...)
 {
 	char why[512] = { 0 };
 
-	if (![self redwoodReady:index for:"a buffer"]) {
+	if (![self hakiosReady:index for:"a buffer"]) {
 		return;
 	}
-	if (buffer != nil && ![buffer isKindOfClass:[RedwoodMetalBuffer class]]) {
+	if (buffer != nil && ![buffer isKindOfClass:[HakiosMetalBuffer class]]) {
 		rw_print("the buffer encoded at id %lu is a %s and not one of "
 		         "ours\n", (unsigned long)index,
 		         class_getName(object_getClass(buffer)));
@@ -7569,10 +7569,10 @@ rw_blit_unknown(id self, SEL sel, ...)
 {
 	char why[512] = { 0 };
 
-	if (![self redwoodReady:index for:"a texture"]) {
+	if (![self hakiosReady:index for:"a texture"]) {
 		return;
 	}
-	if (texture != nil && ![texture isKindOfClass:[RedwoodMetalTexture class]]) {
+	if (texture != nil && ![texture isKindOfClass:[HakiosMetalTexture class]]) {
 		rw_print("the texture encoded at id %lu is a %s and not one of "
 		         "ours\n", (unsigned long)index,
 		         class_getName(object_getClass(texture)));
@@ -7595,10 +7595,10 @@ rw_blit_unknown(id self, SEL sel, ...)
 {
 	char why[512] = { 0 };
 
-	if (![self redwoodReady:index for:"a sampler"]) {
+	if (![self hakiosReady:index for:"a sampler"]) {
 		return;
 	}
-	if (sampler != nil && ![sampler isKindOfClass:[RedwoodMetalSampler class]]) {
+	if (sampler != nil && ![sampler isKindOfClass:[HakiosMetalSampler class]]) {
 		rw_print("the sampler encoded at id %lu is a %s and not one of "
 		         "ours\n", (unsigned long)index,
 		         class_getName(object_getClass(sampler)));
@@ -7632,7 +7632,7 @@ rw_blit_unknown(id self, SEL sel, ...)
  */
 - (void *)constantDataAtIndex:(NSUInteger)index
 {
-	if (![self redwoodReady:index for:"constant data"]) {
+	if (![self hakiosReady:index for:"constant data"]) {
 		return NULL;
 	}
 	void *bytes = [_destination contents];
@@ -7669,7 +7669,7 @@ rw_blit_unknown(id self, SEL sel, ...)
  * would be a record no draw could use -- and a silent no-op would leave the application
  * believing its set was encoded.
  */
-- (void)redwoodNoSuchMember:(const char *)what atIndex:(NSUInteger)index
+- (void)hakiosNoSuchMember:(const char *)what atIndex:(NSUInteger)index
 {
 	rw_print("%s was encoded at id %lu of an argument buffer, and this port "
 	         "binds a buffer, a texture or a sampler member and refuses the rest when the "
@@ -7679,57 +7679,57 @@ rw_blit_unknown(id self, SEL sel, ...)
 - (void)setRenderPipelineState:(id)state atIndex:(NSUInteger)index
 {
 	(void)state;
-	[self redwoodNoSuchMember:"a render pipeline state" atIndex:index];
+	[self hakiosNoSuchMember:"a render pipeline state" atIndex:index];
 }
 - (void)setRenderPipelineStates:(const id *)states withRange:(NSRange)range
 {
 	(void)states;
-	[self redwoodNoSuchMember:"render pipeline states" atIndex:range.location];
+	[self hakiosNoSuchMember:"render pipeline states" atIndex:range.location];
 }
 - (void)setComputePipelineState:(id)state atIndex:(NSUInteger)index
 {
 	(void)state;
-	[self redwoodNoSuchMember:"a compute pipeline state" atIndex:index];
+	[self hakiosNoSuchMember:"a compute pipeline state" atIndex:index];
 }
 - (void)setComputePipelineStates:(const id *)states withRange:(NSRange)range
 {
 	(void)states;
-	[self redwoodNoSuchMember:"compute pipeline states" atIndex:range.location];
+	[self hakiosNoSuchMember:"compute pipeline states" atIndex:range.location];
 }
 - (void)setIndirectCommandBuffer:(id)buffer atIndex:(NSUInteger)index
 {
 	(void)buffer;
-	[self redwoodNoSuchMember:"an indirect command buffer" atIndex:index];
+	[self hakiosNoSuchMember:"an indirect command buffer" atIndex:index];
 }
 - (void)setIndirectCommandBuffers:(const id *)buffers withRange:(NSRange)range
 {
 	(void)buffers;
-	[self redwoodNoSuchMember:"indirect command buffers" atIndex:range.location];
+	[self hakiosNoSuchMember:"indirect command buffers" atIndex:range.location];
 }
 - (void)setAccelerationStructure:(id)structure atIndex:(NSUInteger)index
 {
 	(void)structure;
-	[self redwoodNoSuchMember:"an acceleration structure" atIndex:index];
+	[self hakiosNoSuchMember:"an acceleration structure" atIndex:index];
 }
 - (void)setVisibleFunctionTable:(id)table atIndex:(NSUInteger)index
 {
 	(void)table;
-	[self redwoodNoSuchMember:"a visible function table" atIndex:index];
+	[self hakiosNoSuchMember:"a visible function table" atIndex:index];
 }
 - (void)setVisibleFunctionTables:(const id *)tables withRange:(NSRange)range
 {
 	(void)tables;
-	[self redwoodNoSuchMember:"visible function tables" atIndex:range.location];
+	[self hakiosNoSuchMember:"visible function tables" atIndex:range.location];
 }
 - (void)setIntersectionFunctionTable:(id)table atIndex:(NSUInteger)index
 {
 	(void)table;
-	[self redwoodNoSuchMember:"an intersection function table" atIndex:index];
+	[self hakiosNoSuchMember:"an intersection function table" atIndex:index];
 }
 - (void)setIntersectionFunctionTables:(const id *)tables withRange:(NSRange)range
 {
 	(void)tables;
-	[self redwoodNoSuchMember:"intersection function tables" atIndex:range.location];
+	[self hakiosNoSuchMember:"intersection function tables" atIndex:range.location];
 }
 
 @end
@@ -7785,12 +7785,12 @@ rw_function_argument_encoder(id self, SEL cmd, NSUInteger index)
 	id device = ((id (*)(id, SEL))objc_msgSend)(self, sel_getUid("device"));
 
 	(void)cmd;
-	if (![device isKindOfClass:[RedwoodMetalDevice class]]) {
+	if (![device isKindOfClass:[HakiosMetalDevice class]]) {
 		rw_print("-newArgumentEncoderWithBufferIndex: on a function whose device is "
 		         "a %s and not ours\n", class_getName(object_getClass(device)));
 		return nil;
 	}
-	return [(RedwoodMetalDevice *)device redwoodArgumentEncoderForFunction:self
+	return [(HakiosMetalDevice *)device hakiosArgumentEncoderForFunction:self
 								  bufferIndex:index];
 }
 
@@ -7842,7 +7842,7 @@ ensure_function_encoder(void)
  *
  * With boot-arg metal_fc=1 those methods are this driver's: the answer is a function of
  * the same class holding the same state as the unspecialised one, plus the constant values,
- * and when a pipeline is made from it (rw_function_air) the values go to libredwoodair with
+ * and when a pipeline is made from it (rw_function_air) the values go to libhakiosair with
  * a copy of the bitcode they belong to (rwa_constants_register).
  *
  * The function is a COPY because it has to be its own object: -newFunctionWithName: hands
@@ -7891,7 +7891,7 @@ rw_specialized_class(Class base)
 {
 	char name[256];
 
-	snprintf(name, sizeof(name), "RedwoodSpecialized_%s", class_getName(base));
+	snprintf(name, sizeof(name), "HakiosSpecialized_%s", class_getName(base));
 	Class sub = objc_getClass(name);
 	if (sub != Nil) {
 		return sub;
@@ -7954,7 +7954,7 @@ rw_specialize(id base, id values)
  * CoreAnimation's GENERIC uber shader: fixed_frag_lph_* with fc_generic true, every feature on and the
  * configuration read from a buffer at run time. Nothing of it folds away -- 189,000 lines of NIR and 1,344 loops --
  * and on the phone backboardd asked for it nine times before its first frame and was killed by jetsam compiling
- * it (run glass1); compiled once and shared (libredwoodair's stage cache) it still froze the lock screen and
+ * it (run glass1); compiled once and shared (libhakiosair's stage cache) it still froze the lock screen and
  * starved the system (glass6). Refused, CoreAnimation presented nothing at all (glass2). CoreAnimation draws with it
  * only until a configuration's specialised pipeline is ready, and those fold to a few seconds' work each.
  *
@@ -8020,14 +8020,14 @@ rw_specialized_from_descriptor(id self, id descriptor, NSError **error)
 			         [[((id (*)(id, SEL))objc_msgSend)(self, sel_getUid("name")) description] UTF8String]);
 		}
 		if (error != NULL) {
-			*error = [NSError errorWithDomain:@"RedwoodMetal" code:2 userInfo:@{
+			*error = [NSError errorWithDomain:@"HakiosMetal" code:2 userInfo:@{
 			    NSLocalizedDescriptionKey: @"the generic uber shader is not compiled on this device" }];
 		}
 		return nil;
 	}
 	id copy = rw_specialize(self, values);
 	if (copy == nil && error != NULL) {
-		*error = [NSError errorWithDomain:@"RedwoodMetal" code:1 userInfo:@{
+		*error = [NSError errorWithDomain:@"HakiosMetal" code:1 userInfo:@{
 		    NSLocalizedDescriptionKey: @"the function could not be specialised" }];
 	}
 	return copy;
@@ -8152,7 +8152,7 @@ rw_data_type_size(NSUInteger type)
 
 /*
  * The AIR a pipeline is made from. For a function this driver specialised it is a copy of
- * the bytes -- one per specialisation, so that libredwoodair can tell two specialisations of
+ * the bytes -- one per specialisation, so that libhakiosair can tell two specialisations of
  * one function apart by address -- registered with the values of every constant the
  * function declares. Metal's own -functionConstantsDictionary (read from the library's
  * metadata, no compiler involved) says which constants there are, and the values object
@@ -8177,7 +8177,7 @@ rw_function_air(id function)
 		return own;
 	}
 	if (mesa.constants_register == NULL) {
-		RW_ONCE("libredwoodair.dylib has no rwa_constants_register: it is older than this "
+		RW_ONCE("libhakiosair.dylib has no rwa_constants_register: it is older than this "
 		        "driver, and every function constant stays zero\n");
 		return air;
 	}
