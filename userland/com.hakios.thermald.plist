@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.redwood.thermald</string>
+	<string>com.hakios.thermald</string>
 	<!-- passes the kernel's thermal pressure level (kern.redwood.thermal_pressure) to iOS as the state of
 	     com.apple.system.thermalpressurelevel, so apps see ProcessInfo.thermalState change
 	     (src/thermald.c); without the kernel's thermal service it ends at once -->
