@@ -5,7 +5,7 @@
  * here. Instead the audio server (mediaserverd) is given a plug-in of ours that presents one
  * stereo output device, and the plug-in writes what the server has mixed for that device
  * here. In the kernel the samples go to a sink -- a driver for something that plays them --
- * and, if asked for, into a recording that outlives the kernel (see dev/hakios_audio.c).
+ * and, if asked for, into a recording that outlives the kernel (see dev/board/audio.c).
  *
  *   write(): whole frames in the format below. Never blocks: the writer is the audio server's
  *            real-time thread, which paces itself (48000 frames a second while anything
@@ -27,7 +27,7 @@
  * ioctl(HAKIOS_AUDIO_SET_VOLUME): the speakers' volume, as Darwin sets it on the plug-in's volume
  * control -- how many eighths of a dB under the loudest they may play, and whether they are
  * muted (Darwin's volume at 0). The loudest is the kernel's to say (on the phone: Android's own
- * level less sound_below, hakios_sound.c); the plug-in only says how far under it.
+ * level less sound_below, board/sound.c); the plug-in only says how far under it.
  */
 #include <sys/ioccom.h>
 
@@ -55,7 +55,7 @@ void hakios_virtio_sound_init(void);   /* boot-arg virtio_sound=1: QEMU's virtio
 void hakios_speaker_init(void);        /* boot-arg speaker_probe=N: a look at the phone's speaker amplifiers */
 
 /*
- * The phone's speakers (bsd/dev/hakios_speaker.c): its two Awinic amplifiers, set up as
+ * The phone's speakers (bsd/dev/board/speaker.c): its two Awinic amplifiers, set up as
  * Android's driver sets them up, from Android's own configuration file (see there).
  */
 bool hakios_speaker_prepare(const uint8_t *acf, uint64_t size);       /* found, reset, configured: powered down, muted */
@@ -66,7 +66,7 @@ void hakios_speaker_stop(void);        /* faded out, muted, powered down, in And
 void hakios_speaker_quiesce(void);     /* powered down at once, without sleeping: on a panic's way out */
 
 /*
- * The audio DSP's services, for the sound's path (bsd/dev/hakios_adsp.c, bsd/dev/hakios_sound.c).
+ * The audio DSP's services, for the sound's path (bsd/dev/board/adsp.c, bsd/dev/board/sound.c).
  * hakios_adsp_apr() sends one APR packet to a service of the DSP (AFE 4, ASM 7, ADM 8) with the
  * given port and token (0: one of its own) and, with wait_ms, waits for the packet that carries
  * that token back. What is not waited for goes to the handler of events, if there is one and it

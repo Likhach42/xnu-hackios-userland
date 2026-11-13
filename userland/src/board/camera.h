@@ -1,6 +1,6 @@
 /*
- * /dev/hakios-camera: the phone's cameras for Darwin (boot-arg cam=5; the kernel's bsd/dev/hakios_camera.c,
- * whose bsd/sys/hakios_camera.h this is a copy of).
+ * /dev/hakios-camera: the phone's cameras for Darwin (boot-arg cam=5; the kernel's bsd/dev/board/camera.c,
+ * whose bsd/sys/board/camera.h this is a copy of).
  *
  *   open()   the first one powers the sensor up and starts its frames (the sensor's mode: boot-arg
  *            cam_mode, else the module file's 4000x3000 one); the last close puts everything down

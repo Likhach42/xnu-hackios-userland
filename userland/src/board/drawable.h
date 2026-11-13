@@ -37,7 +37,7 @@ struct rwa_texture;
 /*
  * What the kernel answers about an IOSurface, and the request it answers in: kHakiosSurface
  * (0x7e) on HakiosGPUUserClient, `struct hakios_surface` in
- * xnu/files/iokit/Kernel/HakiosGPU.cpp. Field for field the same, and declared here rather
+ * xnu/files/iokit/Kernel/BoardGPU.cpp. Field for field the same, and declared here rather
  * than included for the reason src/hakiosmetal.m gives for the Mesa contract: userland/build.sh
  * knows nothing of the kernel tree.
  *
@@ -89,7 +89,7 @@ void rwd_gpu_close(io_connect_t connection);
  * kIOReturnUnsupported from `take` has one named cause and it is worth telling apart from
  * the rest: a surface built around memory the process already had (IOSurfaceAddress) is
  * refused by the kernel, because such memory is neither whole pages nor in rows the GPU
- * takes (HakiosGPU.cpp:830). Nothing on CoreAnimation's Metal path builds one -- neither
+ * takes (BoardGPU.cpp:830). Nothing on CoreAnimation's Metal path builds one -- neither
  * CA::SurfaceUtil::CAIOSurfaceCreate nor CA::Render::create_iosurface_with_pixel_format
  * has a parameter to pass memory in -- but a surface handed to us by an application might
  * be, so the sentence says which it was.
