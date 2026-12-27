@@ -159,7 +159,7 @@ static const struct patch patches[] = {
 	{ "fitnessactivated", 0x1003cb7a0ULL, 1, { 0x3941e677 },        { 0x52800037 } },
 	/*
 	 * CLOrientationNotifier::sendConfiguration, locationd's own copy: with no driver interface for the sensor processor
-	 * (our orientation service has no registry entry: userland/userland/src/coremotion_fix.h says it all) it returns
+	 * (our orientation service has no registry entry: userland/base/src/coremotion_fix.h says it all) it returns
 	 * without sending instead of calling through NULL -- the 3 set once in w3 and stored from there leaves room for the
 	 * test (cbz x0 to its return, 0x1004a7ba0, where a sent configuration goes as well).
 	 */

@@ -9,8 +9,8 @@ source $DR/xnu-env.sh
 B=$DR/xnu-deps/build/mesa
 SDK=${DARWIN_SDK:-$THEOS/sdks/iPhoneOS16.5.sdk}   # (DARWIN_SDK: as makedefs/build.sh takes it)
 CC=$DR/xnu-deps/host/bin/xnu-clang
-# pacstrip is built by userland/darwin/userland/env.sh (tools/arm64/pacstrip), or PACSTRIP=FILE; looked for before the build
-PACSTRIP=${PACSTRIP:-$RN/../../tools/arm64/pacstrip}
+# pacstrip is built by userland/darwin/userland/env.sh (userland/tools/arm64/pacstrip), or PACSTRIP=FILE; looked for before the build
+PACSTRIP=${PACSTRIP:-$RN/../tools/arm64/pacstrip}
 [ -x "$PACSTRIP" ] || { echo "mesa26e.sh: no pacstrip at $PACSTRIP (userland/darwin/userland/env.sh builds it)" >&2; exit 1; }
 cd $B
 [ -d mesa-26.2.5 ] || { echo "run darwin-renoir tools/mk-mesa.sh once first"; exit 1; }

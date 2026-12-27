@@ -122,7 +122,7 @@ synthetic_dir(const char *path)
  * root_apfs=DEV: the root is to be the Darwin root volume on /dev/DEV -- the phone's flash, read
  * only.  The kernel has started off the boot volume of flashboot.apfs (the resident image, md0,
  * its first container: stage0, firmware, mount points; the OS cryptex with the dyld shared cache
- * is its second container) and stage0 has mounted this image on /darwin.  What the big system image changes in Darwin (userland/userland/build.sh) is put in place on
+ * is its second container) and stage0 has mounted this image on /darwin.  What the big system image changes in Darwin (userland/base/build.sh) is put in place on
  * the volume instead, without writing to it:
  *   - our choice of launchd jobs instead of Darwin's 500 (this image's LaunchDaemons, and
  *     nothing for NanoLaunchDaemons, LaunchAngels, nor xpc's launchd.plist, which launchd
@@ -243,7 +243,7 @@ flash_root(const char *dev)
 	if (stat("/jb-bin", &fw_st) == 0) {
 		/*
 		 * The package manager's prefix is in the boot volume (/jb), and Sileo runs mv, cp, rm, mkdir
-		 * and chmod from /bin, where Darwin has df and ps alone (userland/userland/build.sh, SILEO_BIN): the boot
+		 * and chmod from /bin, where Darwin has df and ps alone (userland/base/build.sh, SILEO_BIN): the boot
 		 * volume's jb-bin -- those five, links into the prefix -- over the volume's /bin as a union
 		 * mount, through which what it does not have is found in the /bin below.
 		 */

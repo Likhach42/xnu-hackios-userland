@@ -10,7 +10,7 @@
  * at all, which is why the shape was invisible to the method that found apsd.
  *
  * What this does. Nothing is replaced: it only watches, through dyld's interposing (__DATA,__interpose,
- * as ../../../userland/src/inject_app.c does), the four calls that decide whether fairplayd has anything to work with:
+ * as ../../../base/src/inject_app.c does), the four calls that decide whether fairplayd has anything to work with:
  *   IOServiceMatching            -- THE NAME IT LOOKS FOR, which is the one thing a driver of ours
  *                                   has to answer to; the binary is obfuscated and does not carry it
  *                                   as a plain string, so it is asked for at run time instead of guessed
@@ -150,7 +150,7 @@ extern CFTypeRef SecTaskCopyValueForEntitlement(void *task, CFStringRef entitlem
  * few feature flags and returns from main at once -- it declines to work on this SEP-less device --
  * so an AppleMediaServices thread doing a FairPlay MIG RPC into com.apple.fairplayd waits for a reply
  * that never comes, and the App Store's whole bootstrap (seventeen promises) queues behind that one
- * wait (userland/src/inject_store.c). _AMSFairPlayGetDeviceType is cut on the client side already, but
+ * wait (base/src/inject_store.c). _AMSFairPlayGetDeviceType is cut on the client side already, but
  * the newer Swift AMS (AppleMediaServicesKitInternal) calls other FairPlay routines (HW info, Mescal
  * session, anisette OTP, ADI synchronize) over the same service, and those still block.
  *

@@ -25,7 +25,7 @@ import sys
 STORED = bytes.fromhex('B06786FCC46A8BBCF25DDD5C1CCD33E732292939A0C1CA59BA62F05C634772B2')
 COMPUTED = bytes.fromhex('03BB3661D3F751049F94095E02F1DA842595709E6F8610943C2A6A7626548434')
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-PACSTRIP = os.environ.get('PACSTRIP') or os.path.join(REPO, 'tools/arm64/pacstrip')
+PACSTRIP = os.environ.get('PACSTRIP') or os.path.join(REPO, 'userland/tools/arm64/pacstrip')
 
 
 def main():

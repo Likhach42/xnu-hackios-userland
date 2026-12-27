@@ -13,5 +13,5 @@
 /darwin/bin/rwtouch open com.apple.Preferences wait 3 swipe 0.5 0.995 0.5 0.55 150 wait 3 open com.apple.MobileAddressBook wait 3 swipe 0.5 0.995 0.5 0.55 150 wait 3
 /darwin/bin/rwtouch open com.apple.Preferences wait 3 swipe 0.5 0.995 0.5 0.55 150 wait 3 open com.apple.MobileAddressBook wait 3 swipe 0.5 0.995 0.5 0.55 150 wait 3
 /darwin/bin/cpu_test 4
-/darwin/bin/to_bench /private/var/db/arcturus-engine-cache/501 /private/var/db/arcturus-engine-cache /private/var/tmp/arcturus-engine-cache /private/var/db/darwin-metal-cache/501 /private/var/db/darwin-metal-cache /private/var/tmp/darwin-metal-cache
+/darwin/bin/to_bench /private/var/db/gpu-cache/501 /private/var/db/gpu-cache /private/var/tmp/gpu-cache /private/var/db/darwin-metal-cache/501 /private/var/db/darwin-metal-cache /private/var/tmp/darwin-metal-cache
 /bin/ps -A

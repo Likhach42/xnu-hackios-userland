@@ -7,7 +7,7 @@
  * been measured and is well:
  *   - the bag itself is fetched from this phone by hand, 56 KB in half a second, and the server
  *     hands over a storefront in the bargain: "x-set-apple-store-front: 143469-2,8" from both
- *     bag.itunes.apple.com and init.itunes.apple.com (rc.jobs.store, ../../../userland/src/net_test.m);
+ *     bag.itunes.apple.com and init.itunes.apple.com (rc.jobs.store, ../../../base/src/net_test.m);
  *   - appstored opens no socket at all while the store spins, so nothing is failing on the network;
  *   - the storefront cannot be put on the device from another process: AMS's "local" account is not
  *     a row in accountsd at all -- a different identifier every boot -- so there is nothing to write

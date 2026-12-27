@@ -43,10 +43,10 @@ JOBS=${JOBS-"
 # image on /darwin and starts init): static, without libc or dyld (libmini)
 CC="xnu-clang -arch arm64 -Os -static -nostdlib -ffreestanding -fno-stack-protector -fno-builtin -Wall -Wextra"
 LD="-Wl,-e,_start -Wl,-pagezero_size,0x100000000"
-$CC -I"$RN/../../libsyscall/libmini" -c "$RN/../../libsyscall/libmini/mini.c" -o "$OBJ/mini.o"
-$CC -c "$RN/../../libsyscall/libmini/start.S" -o "$OBJ/start.o"
+$CC -I"$RN/../libsyscall/libmini" -c "$RN/../libsyscall/libmini/mini.c" -o "$OBJ/mini.o"
+$CC -c "$RN/../libsyscall/libmini/start.S" -o "$OBJ/start.o"
 for prog in init stage0 child var_store to_bench; do
-	$CC -I"$RN/../../libsyscall/libmini" $LD -o "$OBJ/$prog" "$RN/../../userland/init/$prog.c" "$OBJ/mini.o" "$OBJ/start.o"
+	$CC -I"$RN/../libsyscall/libmini" $LD -o "$OBJ/$prog" "$RN/../../userland/init/$prog.c" "$OBJ/mini.o" "$OBJ/start.o"
 done
 # what the default job list asks the network (net_test waitaddr), as the libraries are: arm64e, pacstrip
 $DYN -fobjc-arc -framework Foundation -framework SystemConfiguration -framework Network -o "$OBJ/net_test" "$US/src/net_test.m"
@@ -54,11 +54,11 @@ pac_strip "$OBJ/net_test"
 # touches, buttons and notifications for job lists (RC_JOBS=...; usage in its source): a swipe up unlocks, as a finger does
 $DYN -o "$OBJ/rwtouch" "$US/src/rwtouch.c"
 pac_strip "$OBJ/rwtouch"
-# the read-write APFS volume tried through the system calls against a model (userland/src/apfsrw_test.c)
+# the read-write APFS volume tried through the system calls against a model (base/src/apfsrw_test.c)
 $DYN -o "$OBJ/apfsrw_test" "$US/src/apfsrw_test.c"
 pac_strip "$OBJ/apfsrw_test"
 # DarwinMali as a program sees it, where the phone's GPU is a Mali (DARWIN_GPU=mali): buffers, a surface, the program's own
-# pages, the round trip (userland/src/mali_test.c; "mali_test now" from a shell, or boot-arg gsi_mali_usertest=1 and a job)
+# pages, the round trip (base/src/mali_test.c; "mali_test now" from a shell, or boot-arg gsi_mali_usertest=1 and a job)
 $DYN -Wno-four-char-constants -framework CoreFoundation -framework IOKit -framework IOSurface -o "$OBJ/mali_test" \
 	"$US/src/mali_test.c"
 pac_strip "$OBJ/mali_test"
@@ -145,12 +145,12 @@ fi
 # specialisation of CoreAnimation's uber shader is compiled again the first time a frame needs it, mid-gesture. The
 # plug-in looks in /darwin/share/darwin-metal-cache after its own cache (DarwinMetalCA.m: HM_CACHE_SEED); a stage of
 # another build of the compiler is never taken (its name has the build in it), only room.
-SEED=${ARCTURUS_CACHE_SEED:-${METAL_CACHE_SEED:-$OBJ/metal-cache-seed}}
+SEED=${GPU_CACHE_SEED:-${METAL_CACHE_SEED:-$OBJ/metal-cache-seed}}
 if [ -d "$SEED" ] && { [ -n "$(ls "$SEED"/*.stage 2> /dev/null)" ] || [ -n "$(ls "$SEED"/*.kernel 2> /dev/null)" ]; }; then
-	mkdir -p "$T/share/arcturus-engine-cache"
-	cp "$SEED"/*.stage "$T/share/arcturus-engine-cache/" 2> /dev/null || true
-	cp "$SEED"/*.kernel "$T/share/arcturus-engine-cache/" 2> /dev/null || true
-	echo "  Arcturus: $(ls "$SEED"/*.stage "$SEED"/*.kernel 2>/dev/null | wc -l) compiled cache entries from an earlier boot ($(du -sh "$SEED" | cut -f1))"
+	mkdir -p "$T/share/gpu-cache"
+	cp "$SEED"/*.stage "$T/share/gpu-cache/" 2> /dev/null || true
+	cp "$SEED"/*.kernel "$T/share/gpu-cache/" 2> /dev/null || true
+	echo "  GPU: $(ls "$SEED"/*.stage "$SEED"/*.kernel 2>/dev/null | wc -l) compiled cache entries from an earlier boot ($(du -sh "$SEED" | cut -f1))"
 fi
 cp "$OBJ"/*.dylib "$T/lib/"
 # (the test tweak's filter beside it: a scenario copies both into /var/jb/usr/lib/TweakInject, userland/components/tweaks/tweak_test.c)
@@ -232,7 +232,7 @@ printf 'd\t700\t501\t501\t/private/var/mobile/tmp\n' >> "$T/etc/var.skel"
 # and more stages anew each time -- most of its processor time in ir3 while the interface moved (darwin_prof=backboardd,
 # 25.11: ir3_legalize, merge_sets_interfere, ir3_spill at the top). Root's, open to all and sticky: each user keeps
 # its stages in a directory of its own inside it, HM_CACHE_DIR/UID, 0700 (hm_shared_cache_parent)
-printf 'd\t1777\t0\t0\t/private/var/db/arcturus-engine-cache\n' >> "$T/etc/var.skel"
+printf 'd\t1777\t0\t0\t/private/var/db/gpu-cache\n' >> "$T/etc/var.skel"
 printf 'd\t1777\t0\t0\t/private/var/db/darwin-metal-cache\n' >> "$T/etc/var.skel"
 # the libraries the kernel inserts (kern.exec_inject, set by init): LIBRARY NAME..., one line each; @apps is
 # every application (below)
@@ -261,7 +261,7 @@ CONF
 PLAIN=()
 if [ -n "$BOARD" ] && [ -d "$IOS_REPO/firmware/$BOARD/fw" ]; then
 	cp -r "$IOS_REPO/firmware/$BOARD/fw" "$T/fw"
-	# the network the radio is to join (its name, then its passphrase) is a secret, as userland/userland/build.sh
+	# the network the radio is to join (its name, then its passphrase) is a secret, as userland/base/build.sh
 	# treats it: left out with SHARE=1, and otherwise readable by its owner alone
 	rm -f "$T/fw/network"
 	if [ -f "$IOS_REPO/firmware/$BOARD/fw/network" ]; then
@@ -281,20 +281,15 @@ fi
 mkdir -p "$T/lib/DarwinAudio.driver"
 cp "$OBJ/DarwinAudio" "$T/lib/DarwinAudio.driver/DarwinAudio"
 cp "$RN/../../userland/components/audio/audio_plugin.plist" "$T/lib/DarwinAudio.driver/Info.plist"
-# Arcturus Engine plug-in (userland/darwin/userland/arcturus.sh): installed as /darwin/lib/ArcturusEngine.bundle, with
-# DarwinMetal.bundle symlinked to it so flashed system images (/System/Library/Extensions/DarwinMetal.bundle)
-# resolve directly to ArcturusEngine.
-if [ -f "$OBJ/ArcturusEngine" ]; then
-	mkdir -p "$T/lib/ArcturusEngine.bundle"
-	cp "$OBJ/ArcturusEngine" "$T/lib/ArcturusEngine.bundle/ArcturusEngine"
-	cp "$IOS_REPO/userland/arcturus/metal/ArcturusEngine.plist" "$T/lib/ArcturusEngine.bundle/Info.plist"
-	ln -sfn ArcturusEngine.bundle "$T/lib/DarwinMetal.bundle"
-	echo "  Arcturus Engine: lib/ArcturusEngine.bundle (DarwinMetal.bundle -> ArcturusEngine.bundle)"
-elif [ -f "$OBJ/DarwinMetal" ]; then
+# The GPU driver's plug-in (the kernel's gpu/build.sh), as /darwin/lib/DarwinMetal.bundle, the name the system images'
+# /System/Library/Extensions/DarwinMetal.bundle leads to. GPU_PLUGIN=FILE: another build of it
+GPU_PLUGIN=${GPU_PLUGIN:-$IOS_REPO/gpu/out/plugin/Gpu}
+[ -f "$GPU_PLUGIN" ] || GPU_PLUGIN=$OBJ/Gpu
+if [ -f "$GPU_PLUGIN" ]; then
 	mkdir -p "$T/lib/DarwinMetal.bundle"
-	cp "$OBJ/DarwinMetal" "$T/lib/DarwinMetal.bundle/DarwinMetal"
-	cp "$IOS_REPO/userland/arcturus/metal/ArcturusEngine.plist" "$T/lib/DarwinMetal.bundle/Info.plist"
-	echo "  the Metal plug-in: lib/DarwinMetal.bundle"
+	cp "$GPU_PLUGIN" "$T/lib/DarwinMetal.bundle/Gpu"
+	cp "$IOS_REPO/gpu/metal/Gpu.plist" "$T/lib/DarwinMetal.bundle/Info.plist"
+	echo "  GPU driver: lib/DarwinMetal.bundle"
 fi
 
 # mkjobs.py looks for the cryptexes beside the root filesystem, as ios165/ has them
@@ -379,7 +374,7 @@ PY
 # which it decides by kIMDPersistenceLastBuild in com.apple.imdsmsrecordstore against this build. Messages' own
 # migration plug-in writes it after an install or an update, and none runs here, so this image's build is written
 # for it. The domain is read for the current host: mobile's Preferences, and ByHost under the empty host id Darwin 26
-# gives (as com.apple.migration is in userland/userland/build.sh), both written. After the idea of the OnePlus Nord 2
+# gives (as com.apple.migration is in userland/base/build.sh), both written. After the idea of the OnePlus Nord 2
 # port's 0277y (frxncyyy/ios-denniz), which found the check on its phone; not yet seen on ours.
 python3 - "$T/var/mobile/Library/Preferences" "$IOS/rootfs/System/Library/CoreServices/SystemVersion.plist" <<'PY'
 import os, plistlib, sys
@@ -530,7 +525,7 @@ if [ -n "${STOREFRONT:-}" ]; then
 	echo "/darwin/lib/libdarwin-mescal.dylib appstored itunesstored itunescloudd storekitd storekitagent gamed musicd videosubscriptionsd bookassetd bookdatastored promotedcontentd sportsd watchlistd attributionkitd appinstallationmetricsd managedappdistributiond askpermissiond mediasetupd appconduitd appmanagedfeaturesd companiond demod momentsd networkserviceproxy AppStore MobileStore Music Books News Podcasts Weather WeatherWidget com.apple.weatherkit.authservice" >> $T/etc/inject.conf
 	# sapd ON THE PHONE: the SAP/Mescal signer the inject above POSTs to at 127.0.0.1:8099. It is ipatool's
 	# engine -- Apple's macOS CoreFP run in a Unicorn x86 emulator -- cross-built for ios/arm64 on Linux
-	# (tools/sapd/build-ios.sh). The binary (8.6 MB) and its SAP asset cache (37 MB) are
+	# (userland/tools/sapd/build-ios.sh). The binary (8.6 MB) and its SAP asset cache (37 MB) are
 	# too big for this RAM ramdisk: the loader stages kernel+ramdisk in one shot and its download buffer is
 	# 62 MB (fastboot max-download-size 0x03f00000), which the base ramdisk already nearly fills. So they ride
 	# on the darwin flash partition instead -- mkimage26.py places them at /usr/local/sapd and
@@ -634,7 +629,7 @@ cat > $T/etc/rc.jobs <<'EOF'
 /bin/ps -A
 # (the shaders' stages the GPU driver compiles, for the next image: tools/ios/run.sh takes them off the phone after the
 #  run, SEED above. With boot-arg out_mb=N; without, this says so and ends)
-/darwin/bin/to_bench --watch 30 /private/var/db/arcturus-engine-cache /private/var/tmp/arcturus-engine-cache &
+/darwin/bin/to_bench --watch 30 /private/var/db/gpu-cache /private/var/tmp/gpu-cache &
 # (with wifi=1: en0 configured by configd's own Wi-Fi service, or else DHCP asked for it; without, nothing)
 /darwin/bin/net_test wifi
 /darwin/bin/net_test waitaddr en0 60

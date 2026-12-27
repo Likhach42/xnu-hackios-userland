@@ -6,8 +6,8 @@ DR=${DR:-$DK/darwin-renoir}
 cd "$DR/userland"
 source ../xnu-env.sh
 O=$RN/userland/obj26
-# pacstrip is built by userland/darwin/userland/env.sh (tools/arm64/pacstrip), or PACSTRIP=FILE
-PACSTRIP=${PACSTRIP:-$RN/../../tools/arm64/pacstrip}
+# pacstrip is built by userland/darwin/userland/env.sh (userland/tools/arm64/pacstrip), or PACSTRIP=FILE
+PACSTRIP=${PACSTRIP:-$RN/../tools/arm64/pacstrip}
 [ -x "$PACSTRIP" ] || { echo "gl26.sh: no pacstrip at $PACSTRIP (userland/darwin/userland/env.sh builds it)" >&2; exit 1; }
 DYN="xnu-clang -arch arm64e -isysroot ${THEOS:-$HOME/theos}/sdks/iPhoneOS16.5.sdk -O1 -mios-version-min=16.0"
 [ -f obj/eagl_gen.h ] || ./mkeagl.py src/eagl_slots.txt ../xnu-deps/build/mesa/out/gl.xml ../xnu-deps/build/mesa/out/exported-gl.txt src/eagl.c > obj/eagl_gen.h

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """sbtree.py RUN.log [MIN_PERCENT] [TURN... | FROM-]: SpringBoard's long turns as a call tree, from a run with boot-arg
-waitstack=sbfull (userland/src/inject.c: "darwin: sbstack TURN SAMPLE PART:" lines, each sample's whole stack of the
+waitstack=sbfull (base/src/inject.c: "darwin: sbstack TURN SAMPLE PART:" lines, each sample's whole stack of the
 main thread, innermost first).
 
 The samples of every turn (or of the TURNs named) are put together; each function is named through the dyld shared

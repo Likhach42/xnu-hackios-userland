@@ -49,7 +49,7 @@ $DYN -dynamiclib -install_name /darwin/lib/libdarwin-camapp.dylib -framework Cor
 # and has HEIC pictures decoded by VideoToolbox rather than its tile decoder, which fails here: userland/darwin/userland/heic_vt.c --
 # in SpringBoard too, through libdarwin-sb.dylib), and has CoreBluetooth's barrier wait 100 ms at most, not for ever for
 # a bluetoothd that does not answer (userland/darwin/userland/cb_barrier.c: Settings stopped as it went to the background)
-# the App Store's SAP (Mescal) signature, made by sapd on the phone (tools/sapd), and the storefront it answers with
+# the App Store's SAP (Mescal) signature, made by sapd on the phone (userland/tools/sapd), and the storefront it answers with
 # (userland/components/apple-id/src/inject_mescal.m and inject_store.c; root26-darwin.sh STOREFRONT=1 injects them into the store daemons)
 $DYN -dynamiclib -install_name /darwin/lib/libdarwin-mescal.dylib -framework Foundation -lobjc -fobjc-arc -o "$O/libdarwin-mescal.dylib" "$RN/../../userland/components/apple-id/src/inject_mescal.m"
 # ... and the one keychain class Apple ID sign-in cannot store on a phone with no passcode

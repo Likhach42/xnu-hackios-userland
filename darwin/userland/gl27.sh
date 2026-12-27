@@ -1,9 +1,9 @@
 #!/bin/bash
 # libdarwin-gl.dylib for iOS 26/27, arm64e, into $OBJ (userland/darwin/userland/env.sh): OpenGL ES behind the window server's
-# EAGLContext (userland/userland/src/eagl.c), where darwin-gpud's GPU is the phone's own OpenGL ES (gsi/kernel/
+# EAGLContext (userland/base/src/eagl.c), where darwin-gpud's GPU is the phone's own OpenGL ES (gsi/kernel/
 # gsi_gles.h): the library under eagl.c is gl_gpud.c, which sends each call to gpud. The window server's libdarwin.dylib
 # loads it where the accelerator says DarwinGLES (inject.c, opengl_es()).
-# MESA_GL_XML: Khronos' gl.xml, for the table of eagl.c's (userland/userland/mkeagl.py); default: Mesa's, beside the
+# MESA_GL_XML: Khronos' gl.xml, for the table of eagl.c's (userland/base/mkeagl.py); default: Mesa's, beside the
 # repository.
 set -e
 RN=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

@@ -108,7 +108,7 @@ def load_var_skel(skel_path, tz='UTC'):
         (0o700, 0, 0, 'keybags'),
         (0o755, 0, 0, 'db'),
         (0o755, 0, 0, 'db/com.apple.xpc.launchd'),
-        (0o1777, 0, 0, 'db/arcturus-engine-cache'),
+        (0o1777, 0, 0, 'db/gpu-cache'),
         (0o1777, 0, 0, 'db/darwin-metal-cache'),
         (0o755, 0, 0, 'preferences'),
         (0o755, 0, 0, 'preferences/FeatureFlags'),

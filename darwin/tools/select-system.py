@@ -23,7 +23,7 @@ The whole root is 7.9 GB and the kernel on the phone has about 4 GB of RAM for e
     keeps in /private/var/staged_system_apps until its first boot installs them (Maps, Notes,
     Weather, ...) are put straight into /Applications, where they are system applications like
     the rest: system.files names them where they are in the image, system.manifest where they go
-    (userland/build.sh moves the extracted files);
+    (base/build.sh moves the extracted files);
   - machine-learning models, other languages' localizations, media and GPU shader libraries
     are left out, and so are a few very big daemons that have nothing to do with the display;
   - /Library (the wallpapers, regional tables) without its sounds;

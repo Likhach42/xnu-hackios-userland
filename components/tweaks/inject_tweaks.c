@@ -13,7 +13,7 @@
  *
  * It goes into a program either as the one library the kernel inserts (etc/inject.conf, see
  * userland/init/init.c) or because a library of ours that is already there opens it
- * (userland/userland/src/inject_sb.c does,
+ * (userland/base/src/inject_sb.c does,
  * for SpringBoard). Loading it twice is harmless: the second time does nothing.
  *
  * A Filter says any of:

@@ -40,7 +40,7 @@ ROOT = os.path.realpath(I + '/rootfs')           # (a link to it as well: device
 CACHE = I + '/dyld-strip'
 OBJ = os.environ.get('OBJ') or I + '/obj'           # what userland/darwin/userland/root26-darwin.sh built: stage0
 APFS = REPO + '/tools/apfs/mkapfs.py'
-PACSTRIP = os.environ.get('PACSTRIP') or REPO + '/tools/arm64/pacstrip'    # (userland/darwin/userland/env.sh builds it)
+PACSTRIP = os.environ.get('PACSTRIP') or REPO + '/userland/tools/arm64/pacstrip'    # (userland/darwin/userland/env.sh builds it)
 WORK = os.environ.get("WORK", I + "/image-tree")
 CACHE_DIR = 'System/Cryptexes/OS/System/Library/Caches/com.apple.dyld'
 # ipsw's address-to-symbol caches (ipsw macho a2s, ipsw dyld a2s), which it leaves beside the binary it was asked
@@ -72,7 +72,7 @@ MIN_FILES = ['usr/lib/dyld', 'sbin/launchd', 'bin/ps', 'bin/df', 'usr/bin/uname'
 # AppleTV, Freeform, Journal, Fitness, Games) are KEPT and registered (uicache -a at boot, root26-ios.sh).
 # Still pruned: Bridge (Apple Watch companion), SOSBuddy and Diagnostics (no cellular/field diagnostics),
 # SequoiaTranslator (Translate), ContinuityCaptureShieldUI. Setup (the setup assistant, "Hello") is kept since Metal
-# draws it: SpringBoard shows it with boot-arg setup=1 on a new data volume (userland/src/inject26.c).
+# draws it: SpringBoard shows it with boot-arg setup=1 on a new data volume (base/src/inject26.c).
 PRUNED_APPS = ('Bridge', 'SOSBuddy', 'Diagnostics', 'DiagnosticsService', 'SequoiaTranslator',
                'ContinuityCaptureShieldUI')
 # RAM_APPS=0: and the user apps that merely take space, for an image that goes into RAM in one fastboot download (the
@@ -573,7 +573,7 @@ def default_wallpaper():
 
 
 JB = os.environ.get('JB') or REPO + '/components/tweaks/jb/root/var/jb'
-# what Sileo moves, copies and removes files with as root, from /bin (userland/build.sh's SILEO_BIN)
+# what Sileo moves, copies and removes files with as root, from /bin (base/build.sh's SILEO_BIN)
 SILEO_BIN = ('chmod', 'cp', 'mkdir', 'mv', 'rm')
 
 
@@ -819,11 +819,10 @@ def stage_hardware_bridges(stock_init):
         if not os.path.lexists(hal):
             os.makedirs(os.path.dirname(hal), exist_ok=True)
             os.symlink('/darwin/lib/DarwinAudio.driver', hal)
-        for name in ('DarwinMetal.bundle', 'ArcturusEngine.bundle'):
-            ext = os.path.join(WORK, 'System/Library/Extensions', name)
-            if not os.path.lexists(ext):
-                os.makedirs(os.path.dirname(ext), exist_ok=True)
-                os.symlink('/darwin/lib/' + name, ext)
+        ext = os.path.join(WORK, 'System/Library/Extensions', 'DarwinMetal.bundle')
+        if not os.path.lexists(ext):
+            os.makedirs(os.path.dirname(ext), exist_ok=True)
+            os.symlink('/darwin/lib/DarwinMetal.bundle', ext)
         return
 
     bridge_src = None
@@ -840,7 +839,7 @@ def stage_hardware_bridges(stock_init):
             if fn.endswith('.dylib') and os.path.isfile(sp) and not os.path.lexists(dp):
                 shutil.copy2(sp, dp)
                 os.chmod(dp, 0o755)
-        for bname in ('ArcturusEngine.bundle', 'DarwinMetal.bundle', 'DarwinAudio.driver'):
+        for bname in ('DarwinMetal.bundle', 'DarwinAudio.driver'):
             sp = os.path.join(bridge_src, bname)
             dp = os.path.join(bridge_dst, bname)
             if os.path.lexists(sp) and not os.path.lexists(dp):
@@ -851,11 +850,10 @@ def stage_hardware_bridges(stock_init):
     if os.path.lexists(os.path.join(bridge_dst, 'DarwinAudio.driver')) and not os.path.lexists(hal):
         os.makedirs(os.path.dirname(hal), exist_ok=True)
         os.symlink('/usr/lib/darwin/DarwinAudio.driver', hal)
-    for bname in ('DarwinMetal.bundle', 'ArcturusEngine.bundle'):
-        ext = os.path.join(WORK, 'System/Library/Extensions', bname)
-        if os.path.lexists(os.path.join(bridge_dst, bname)) and not os.path.lexists(ext):
-            os.makedirs(os.path.dirname(ext), exist_ok=True)
-            os.symlink('/usr/lib/darwin/' + bname, ext)
+    ext = os.path.join(WORK, 'System/Library/Extensions', 'DarwinMetal.bundle')
+    if os.path.lexists(os.path.join(bridge_dst, 'DarwinMetal.bundle')) and not os.path.lexists(ext):
+        os.makedirs(os.path.dirname(ext), exist_ok=True)
+        os.symlink('/usr/lib/darwin/DarwinMetal.bundle', ext)
 
     # /etc/darwin-inject.conf read by kernel bsd/dev/board/core/early_boot.c before PID 1 /sbin/launchd runs.
     conf_src = os.environ.get('INJECT_CONF')
@@ -991,7 +989,7 @@ def main():
         if name.endswith(('.symbols', '.atlas')):
             continue
         os.link(os.path.join(CACHE, name), os.path.join(WORK, CACHE_DIR, name))
-    # SAPD_DIR (tools/sapd/build-ios.sh output): the on-phone SAP/Mescal signer (userland/components/apple-id/src/inject_mescal.m POSTs to it at
+    # SAPD_DIR (userland/tools/sapd/build-ios.sh output): the on-phone SAP/Mescal signer (userland/components/apple-id/src/inject_mescal.m POSTs to it at
     # 127.0.0.1:8099). sapd and its 37 MB SAP asset cache are too big for the RAM ramdisk (the loader's
     # kernel+ramdisk download buffer is 62 MB), so they ride here on the darwin flash instead. The system part
     # is mounted read only, which is all sapd needs: readCache only reads when the files are present. rc.jobs

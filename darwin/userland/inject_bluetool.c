@@ -21,7 +21,7 @@
  * It has to be the job's own process: launchd starts only a platform binary there. BlueTool's own main never runs
  * (the constructor does not return); in any other process this does nothing.
  *
- * After the MediaTek port's (darwin-redwood, x6826b: userland/src/inject.c, bluetool_serves), which answered success
+ * After the MediaTek port's (darwin-redwood, x6826b: base/src/inject.c, bluetool_serves), which answered success
  * whatever the controller's state.
  */
 #include <dispatch/dispatch.h>

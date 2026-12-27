@@ -34,7 +34,7 @@
  * photographs.
  *
  * (iOS 16.5 did all this in mediaserverd, by the addresses of the code it replaced:
- * userland/userland/src/inject_media.c.)
+ * userland/base/src/inject_media.c.)
  */
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMedia/CoreMedia.h>

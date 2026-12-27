@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The thread samples of a console log (userland/src/inject26.c: boot-arg sample_every=N, or the two at 90
+"""The thread samples of a console log (base/src/inject26.c: boot-arg sample_every=N, or the two at 90
 and 150 s), with the frames in one library named from a copy of it that still has its local symbols -- the
 library in an image is stripped (llvm-strip -x), the one in its build directory is not, and the offsets are
 the same.

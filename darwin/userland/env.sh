@@ -10,18 +10,18 @@
 #   DARWIN_SDK, DARWIN_LD  the iPhoneOS 16.5 SDK and ld64, when they are not theos' (sdks/, toolchain/)
 #
 # and they get US, the user-space sources of the first generation that iOS 26/27 still uses
-# (userland/userland: init, the injected libraries, mkjobs.py), and the cross compiler, xnu-clang, from
+# (userland/base: init, the injected libraries, mkjobs.py), and the cross compiler, xnu-clang, from
 # the kernel's build (makedefs/env.sh: the kernel is built first).
 IOS_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 # shellcheck source=../../../makedefs/env.sh
 source "$IOS_REPO/makedefs/env.sh"
 [ -x "$XNUDEPS/host/bin/xnu-clang" ] || { echo "the cross compiler is made by makedefs/build.sh: build the kernel first" >&2; exit 1; }
-US=$IOS_REPO/userland/userland
-# the image's configuration: SETUP/build.config.darwin27 (with build.config.common), or the file
-# there that DARWIN_BUILD_CONFIG names; what the environment sets already is kept
+US=$IOS_REPO/userland/base
+# the image's configuration: build.config.darwin27 at the top of this repository (with the kernel's
+# SETUP/build.config.common), or the file beside it that DARWIN_BUILD_CONFIG names; what the environment sets already is kept
 DARWIN_TREE=${DARWIN_TREE:-$IOS_REPO}
-# shellcheck source=../../../SETUP/build.config.darwin27
-source "$IOS_REPO/SETUP/${DARWIN_BUILD_CONFIG:-build.config.darwin27}"
+# shellcheck source=../../build.config.darwin27
+source "$IOS_REPO/userland/${DARWIN_BUILD_CONFIG:-build.config.darwin27}"
 OBJ=${OBJ:-$IOS/obj}
 LDID=${LDID:-$(command -v ldid || echo "$THEOS/toolchain/linux/iphone/bin/ldid")}
 if [ -z "${BOARD+set}" ]; then
@@ -52,9 +52,9 @@ else
 	DARWIN_LLD=1
 fi
 export IOS OBJ BOARD LDID US SDK
-# pacstrip (tools/arm64/pacstrip.c): made here when it is missing or older than its source
-PACSTRIP=$IOS_REPO/tools/arm64/pacstrip
-if [ ! -x "$PACSTRIP" ] || [ "$IOS_REPO/tools/arm64/pacstrip.c" -nt "$PACSTRIP" ]; then
+# pacstrip (userland/tools/arm64/pacstrip.c): made here when it is missing or older than its source
+PACSTRIP=$IOS_REPO/userland/tools/arm64/pacstrip
+if [ ! -x "$PACSTRIP" ] || [ "$IOS_REPO/userland/tools/arm64/pacstrip.c" -nt "$PACSTRIP" ]; then
 	PACSTRIP_CFLAGS=()
 	PACSTRIP_LDFLAGS=()
 	if [ "$(uname -s)" = Darwin ]; then
@@ -66,7 +66,7 @@ if [ ! -x "$PACSTRIP" ] || [ "$IOS_REPO/tools/arm64/pacstrip.c" -nt "$PACSTRIP" 
 			fi
 		done
 	fi
-	cc -O2 "${PACSTRIP_CFLAGS[@]}" -o "$PACSTRIP" "$IOS_REPO/tools/arm64/pacstrip.c" "${PACSTRIP_LDFLAGS[@]}" -lcrypto || { echo "pacstrip did not build (it needs libcrypto)" >&2; exit 1; }
+	cc -O2 "${PACSTRIP_CFLAGS[@]}" -o "$PACSTRIP" "$IOS_REPO/userland/tools/arm64/pacstrip.c" "${PACSTRIP_LDFLAGS[@]}" -lcrypto || { echo "pacstrip did not build (it needs libcrypto)" >&2; exit 1; }
 fi
 # pac_strip IN [OUT]: IN with its PAC instructions rewritten, into OUT or in place; the build stops when pacstrip
 # refuses it (a file that is not arm64e), where "pacstrip ... && mv" let it through as it was
