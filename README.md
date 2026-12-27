@@ -20,22 +20,6 @@ plug-in and the job lists from there.
 
 There are no Apple files here. The system comes from your own IPSW.
 
-## The phone's firmware
-
-It belongs to the phone's maker and is not in the repository. Take it from the phone it will run on:
-
-```sh
-adb pull /vendor/firmware/a660_{gmu.bin,sqe.fw,zap.mdt,zap.b00,zap.b01,zap.b02} fw-gpu/      # GPU (gpu=1)
-adb pull /vendor/firmware_mnt/image/wpss.{mdt,b02,b03,b04,b05,b06,b07} fw-wifi/              # Wi-Fi (wifi=1)
-adb pull /vendor/firmware_mnt/image/adsp.{mdt,b02,...,b36} fw-audio/                         # sound (adsp=1)
-adb pull /vendor/firmware/aw8697_haptic.bin fw-haptic/                                       # haptics
-adb pull /vendor/bt_firmware/image/ fw-bt/                                                   # Bluetooth (bt=2)
-```
-
-The names are the POCO X5 Pro's. The `fw-*` directories go at the top of this repository, beside `base/`, whose
-`build.sh` reads `../fw-*` and prints which of them went in. `.gitignore` keeps them out of commits. Wi-Fi also needs
-`fw-wifi/mac`, the radio's address on one line, and `fw-wifi/network`, the network's name and password.
-
 ## License
 
 The [Apple Public Source License 2.0](LICENSE). Files with an `SPDX-License-Identifier` say their own.
