@@ -18,6 +18,11 @@ __pycache__/
 /tools/arm64/a64census
 /tools/arm64/pacstrip
 
+# what the kernel's tools/apfs works in, here
+/apfs-work/
+/xnu-deps/
+/darwin165/
+
 # the package manager's prefix components/tweaks/tools/mk-jb.sh fetches: somebody else's packages
 /components/tweaks/jb/
 
