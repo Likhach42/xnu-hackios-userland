@@ -23,6 +23,3 @@ There are no Apple files here. The system comes from your own IPSW.
 ## License
 
 The [Apple Public Source License 2.0](LICENSE). Files with an `SPDX-License-Identifier` say their own.
-
-By OOSEX GANG: [@oodze](https://t.me/oodze), [@netusd](https://t.me/netusd), [@wannqn](https://t.me/wannqn),
-[@hxfuxyyXD](https://t.me/hxfuxyyXD). News: [t.me/oosexgangdevs](https://t.me/oosexgangdevs).
