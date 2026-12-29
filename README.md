@@ -1,6 +1,6 @@
-# HackiOS XNU userland
+# XNU userland
 
-The user space of HackiOS XNU: what Darwin 26 and 27 need on a Qualcomm phone besides the kernel.
+The user space of HackiOS XNU: what Darwin need on a Qualcomm phone besides the kernel.
 
 It is the `userland/` submodule of the kernel's tree and is built from there: the scripts take the cross compiler, the
 board tables, the APFS tools and the GPU driver (`gpu/`) from the kernel around them.
