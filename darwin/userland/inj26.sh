@@ -118,6 +118,9 @@ ${DYN/xnu-clang/xnu-clang++} -std=c++17 -fvisibility=hidden -dynamiclib -install
 # (userland/components/location/inject_locationd_gnss.c; linked two-level to CoreGPS for the one Swift function it replaces)
 $DYN -dynamiclib -install_name /darwin/lib/libdarwin-locationd.dylib -framework CoreFoundation -o "$O/libdarwin-locationd.dylib" \
 	"$RN/../../userland/components/location/inject_locationd_gnss.c" "$RN/../../userland/components/location/tbd/CoreGPS.tbd"
+# text messages and calls through the modem, in Messages' daemon and the programs that dial (userland/components/cellular/inject_phone.m)
+$DYN -fobjc-arc -fblocks -dynamiclib -install_name /darwin/lib/libdarwin-phone.dylib -framework CoreFoundation -framework Foundation -lobjc \
+	-Wl,-undefined,dynamic_lookup -o "$O/libdarwin-phone.dylib" "$RN/../../userland/components/cellular/inject_phone.m"
 # cellular telemetry + CoreTelephony / MobileGestalt / SpringBoard status bar bridge (libhakios_cellular.a)
 RUSTC_BIN=${RUSTC:-$(command -v rustc || true)}
 CARGO_BIN=${CARGO:-$(command -v cargo || true)}

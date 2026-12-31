@@ -297,6 +297,7 @@ CONF
 if [ -f "$T/lib/libdarwin-cellular.dylib" ]; then
 	echo "/darwin/lib/libdarwin-cellular.dylib CommCenter SpringBoard Preferences AppStore Setup" >> "$T/etc/inject.conf"
 fi
+echo "/darwin/lib/libdarwin-phone.dylib imagent MobileSMS MobilePhone SpringBoard Contacts InCallService" >> "$T/etc/inject.conf"
 # (libdarwin-tweaks: the package manager's tweaks, in Settings, where a tweak's own pane belongs; SpringBoard's
 # library opens it by itself. libdarwin-app: what killed Sileo, the prefix's application. As on 16.5.)
 # INJECT_MORE="LIBRARY NAME ...": one more line of etc/inject.conf, as it is (a library of $OBJ under /darwin/lib, for a probe)
