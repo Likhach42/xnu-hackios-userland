@@ -201,6 +201,24 @@ bind_metal_plugin(void)
 	}
 }
 
+/*
+ * An older system image (built when the small image was mounted on /hakios) has launchd jobs and
+ * links that name /hakios/...: its demo job runs /hakios/sbin/init /hakios/etc/rc.jobs. This
+ * chain mounts the small image on /darwin; show it on /hakios too where the old image has that
+ * directory, so its jobs and links find what they expect.
+ */
+static void
+bind_old_hakios(void)
+{
+	struct stat st;
+
+	if (stat("/hakios", &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR &&
+	    stat("/darwin/etc", &st) == 0 &&
+	    bind_dir("/darwin", "/hakios")) {
+		printf("  darwin: the small image also on /hakios, for an older system image's jobs and links\n");
+	}
+}
+
 static void
 flash_root(const char *dev)
 {
@@ -253,6 +271,7 @@ flash_root(const char *dev)
 			chdir("/");
 			check(bind_dir("/private/preboot/darwin", "/darwin"), "this image back on /darwin");
 			bind_metal_plugin();
+			bind_old_hakios();
 
    /*
     * darwin_vdec=1 (or hakios_vdec=1): this image's videodecoders shown over VideoDecoders, so VideoToolbox finds
@@ -372,6 +391,7 @@ flash_root(const char *dev)
 	mount_cryptex("App", ",c=2", devpath);
 	check(bind_dir("/private/preboot/darwin", "/darwin"), "this image back on /darwin");
 	bind_metal_plugin();
+	bind_old_hakios();
 
  /*
   * darwin_vdec=1 (or hakios_vdec=1): this image's videodecoders shown over VideoDecoders, so VideoToolbox finds
