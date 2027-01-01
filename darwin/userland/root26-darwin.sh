@@ -94,6 +94,17 @@ for prog in init stage0 child var_store to_bench; do
 	fi
 	$CC -I"$RN/../libsyscall/libmini" $EXTRA_FLAGS $LD -o "$OBJ/$prog" "$RN/../../userland/init/$prog.c" $EXTRA_LIBS "$OBJ/mini.o" "$OBJ/start.o"
 done
+# GNSS helpers (components/location/gnss_kick.c, gnss_watch.c): static like init, with libmini
+for prog in gnss_kick gnss_watch; do
+	$CC -I"$RN/../libsyscall/libmini" $LD -o "$OBJ/$prog" "$RN/../../userland/components/location/$prog.c" "$OBJ/mini.o" "$OBJ/start.o"
+done
+# location helpers: GNSS fixes into CoreLocation's simulation manager, Location Services' master switch
+$DYN -fobjc-arc -framework Foundation -framework CoreLocation -o "$OBJ/gnss_feed" "$RN/../../userland/components/location/gnss_feed.m"
+pac_strip "$OBJ/gnss_feed"
+"$LDID" -S"$RN/../../userland/components/location/gnss_feed.entitlements" "$OBJ/gnss_feed"
+$DYN -fobjc-arc -framework Foundation -framework CoreLocation -o "$OBJ/loc_enable" "$RN/../../userland/components/location/loc_enable.m"
+pac_strip "$OBJ/loc_enable"
+"$LDID" -S"$RN/../../userland/components/location/loc_enable.entitlements" "$OBJ/loc_enable"
 # what the default job list asks the network (net_test waitaddr), as the libraries are: arm64e, pacstrip
 $DYN $NETCTL_RUST_FLAGS -fobjc-arc -framework Foundation -framework SystemConfiguration -framework Network -o "$OBJ/net_test" "$US/src/net_test.m" $NETCTL_RUST_LIB
 pac_strip "$OBJ/net_test"
@@ -186,6 +197,10 @@ cp "$OBJ/var_store" "$T/bin/var_store"
 # files for the bench through /dev/darwin-out, boot-arg out_mb=N (userland/init/to_bench.c; "bench out" on the host)
 cp "$OBJ/to_bench" "$T/bin/to_bench"
 cp "$OBJ/net_test" "$T/bin/net_test"
+cp "$OBJ/gnss_kick" "$T/bin/gnss_kick"
+cp "$OBJ/gnss_watch" "$T/bin/gnss_watch"
+cp "$OBJ/gnss_feed" "$T/bin/gnss_feed"
+cp "$OBJ/loc_enable" "$T/bin/loc_enable"
 cp "$OBJ/devname_test" "$T/bin/devname_test"
 cp "$OBJ/oslog" "$T/bin/oslog"
 cp "$OBJ/blue_test" "$T/bin/blue_test"
@@ -796,7 +811,9 @@ fi
 #  sets its own HOME to /usr/local/sapd-home, since the runner forces HOME=/var/mobile. The system image places
 #  sapd on the flash with SAPD_DIR, so the line is harmless when it is absent: exec fails and the store falls back.
 #  xtra_fetch waits, at a minute's pace, for the modem's GNSS receiver, which is there with modem=1 alone.)
-{ echo "/darwin/bin/appmount >> /var/appmount.log 2>&1 &"; echo "/darwin/bin/var_store watch &"; echo "/var/jb/bin/sh /var/jb/prep.sh &"; [ -n "${SAPD_RC:-}" ] && echo "/usr/local/sapd >> /var/sapd.log &"; echo "/darwin/bin/xtra_fetch >> /var/xtra.log &"; cat $T/etc/rc.jobs; } > $T/etc/rc.jobs.new && mv $T/etc/rc.jobs.new $T/etc/rc.jobs
+{ echo "/darwin/bin/appmount >> /var/appmount.log 2>&1 &"; echo "/darwin/bin/var_store watch &"; echo "/darwin/bin/gnss_kick &"; echo "/var/jb/bin/sh /var/jb/prep.sh &"; [ -n "${SAPD_RC:-}" ] && echo "/usr/local/sapd >> /var/sapd.log &"; echo "/darwin/bin/xtra_fetch >> /var/xtra.log &"; cat $T/etc/rc.jobs; } > $T/etc/rc.jobs.new && mv $T/etc/rc.jobs.new $T/etc/rc.jobs
+# XTRA3=FILE: an already fetched Qualcomm XTRA file for gnss_kick to hand to the receiver at boot
+if [ -n "${XTRA3:-}" ]; then cp "$XTRA3" "$T/etc/xtra3.bin"; fi
 # For a system image whose /sbin/launchd is Apple's (mkimage26.py --ram; boot-args darwin_vol=md1 var_apfs=ramfs): nothing of
 # ours runs before it. The kernel mounts this image on /darwin and makes /private/var from etc/var.skel (early_boot.c),
 # logd's markers with it, and launchd takes Apple's job list from xpc/launchd.plist here (stockjobs.py). JOBS_QUIET=1: what
