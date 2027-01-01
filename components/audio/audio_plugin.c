@@ -58,10 +58,12 @@
 #include <fcntl.h>
 #include <math.h>
 #include <sys/ioctl.h>
+#include <sys/sysctl.h>
 #include <mach/mach_time.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -176,6 +178,8 @@ enum {
 
 	kAudioServerPlugInIOOperationReadInput = 'read', kAudioServerPlugInIOOperationWriteMix = 'rite',
 
+	kAudioBooleanControlClassID = 'togl', kAudioMuteControlClassID = 'mute',
+	kAudioBooleanControlPropertyValue = 'bcvl', kAudioDevicePropertyMute = 'mute',
 	kAudioLevelControlClassID = 'levl', kAudioVolumeControlClassID = 'vlme',
 	kAudioControlPropertyScope = 'cscp', kAudioControlPropertyElement = 'celm',
 	kAudioLevelControlPropertyScalarValue = 'lcsv', kAudioLevelControlPropertyDecibelValue = 'lcdv',
@@ -197,8 +201,13 @@ enum {
 	OBJECT_CODEC, OBJECT_CODEC_INPUT,
 	OBJECT_SPEAKER_VOLUME,          /* the speaker output's volume control */
 	OBJECT_CODEC_SOURCE,            /* the codec input's data source control: its microphones */
-	OBJECT_LAST = OBJECT_CODEC_SOURCE
+	/* voice_audio=3 voice_route_ios=1 only (the receiver's output and its mute control) */
+	OBJECT_CODEC_OUTPUT,            /* the codec's receiver output stream: mono, consumed as silence */
+	OBJECT_CODEC_RECEIVER_MUTE,     /* the output scope's mute control, element 3 */
+	OBJECT_CODEC_RECEIVER_VOLUME,   /* the output scope's volume control, element 3 */
+	OBJECT_LAST = OBJECT_CODEC_RECEIVER_VOLUME
 };
+#define RECEIVER_ELEMENT        3      /* VirtualAudio's built-in receiver on the Codec output scope */
 
 #define VOLUME_RANGE_DB         48.0    /* from the loudest the kernel allows down to the quietest step above 0 */
 
@@ -255,7 +264,7 @@ static struct device devices[] = {
  * has them as a data source control on the input, which the HAL answers those properties from. There
  * is one microphone here, at the bottom: 'imic', the iPhone's internal (bottom) one.
  */
-#define MANUFACTURER            CFSTR("Darwin")
+#define MANUFACTURER            CFSTR("HakiOS")
 /* how often a device says where its clock is, in frames: also the largest I/O buffer the HAL will use */
 #define TIMESTAMP_PERIOD        16384
 
@@ -275,6 +284,51 @@ static Float64 ticks_per_frame;
 static UInt64 written, refused;         /* frames since the speaker's I/O started */
 static Boolean inactive[OBJECT_LAST + 1];       /* streams the HAL has switched off */
 static Float32 volume = 1.0f;           /* the speaker's volume control, 0 to 1 (Darwin sets it once it routes there) */
+static volatile uint32_t sample_gain = 32768;  /* that volume as a linear amplitude, Q15 (the TFA9874 has no level control of ours: we scale the samples) */
+static bool receiver_muted = true;
+static Float32 receiver_volume = 0.7f;
+/*
+ * The receiver -- the Codec's output and its mute control -- is there only with the boot-args voice_audio=3
+ * and voice_route_ios=1, when the kernel follows iOS's route during a call. Without them nothing of it exists
+ * and the Codec is the microphone alone, as before: with a receiver route iOS would send the sound of
+ * PlayAndRecord sessions to the earpiece while the kernel did not follow the route.
+ */
+static bool receiver_on;
+static const AudioObjectPropertyAddress receiver_mute = { kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, RECEIVER_ELEMENT };
+static const AudioObjectPropertyAddress receiver_mute_value = { kAudioBooleanControlPropertyValue, kAudioObjectPropertyScopeGlobal, 0 };
+
+static void say(const char *format, ...);
+/* (diagnostic: what the HAL asks or sets, once for each object/property) */
+static void
+trace_property(const char *what, AudioObjectID object, const AudioObjectPropertyAddress *address, UInt32 size)
+{
+	static struct { UInt32 o, s, c, e; } seen[512];
+	static unsigned count;
+	static pthread_mutex_t seen_lock = PTHREAD_MUTEX_INITIALIZER;
+	bool known = false;
+
+	if (!receiver_on || address == NULL) {
+		return;
+	}
+	pthread_mutex_lock(&seen_lock);
+	for (unsigned i = 0; i < count && !known; i++) {
+		known = seen[i].o == object && seen[i].s == address->mSelector && seen[i].c == address->mScope &&
+		    seen[i].e == address->mElement;
+	}
+	if (!known && count < sizeof(seen) / sizeof(seen[0])) {
+		seen[count].o = object; seen[count].s = address->mSelector;
+		seen[count].c = address->mScope; seen[count].e = address->mElement; count++;
+	}
+	pthread_mutex_unlock(&seen_lock);
+	if (known) {
+		return;
+	}
+	say("darwin: audio: %s obj %u sel '%c%c%c%c' scope '%c%c%c%c' el %u size %u\n", what, (unsigned)object,
+	    (int)(address->mSelector >> 24 & 0xff), (int)(address->mSelector >> 16 & 0xff),
+	    (int)(address->mSelector >> 8 & 0xff), (int)(address->mSelector & 0xff),
+	    (int)(address->mScope >> 24 & 0xff), (int)(address->mScope >> 16 & 0xff),
+	    (int)(address->mScope >> 8 & 0xff), (int)(address->mScope & 0xff), (unsigned)address->mElement, (unsigned)size);
+}
 
 static void
 say(const char *format, ...)
@@ -311,6 +365,22 @@ db_to_scalar(Float32 db)
 	return !(scalar > 0) ? 0 : scalar > 1 ? 1 : scalar;
 }
 
+/* The volume as a linear amplitude in Q15: 10^(db/20), 1.0 at the top and silence at 0. */
+static uint32_t
+level_gain(Float32 level)
+{
+	Float32 db = scalar_to_db(level);
+	Float32 linear = powf(10.0f, db / 20.0f);
+
+	if (!(linear > 0)) {
+		return 0;
+	}
+	if (linear >= 1.0f) {
+		return 32768;
+	}
+	return (uint32_t)lroundf(linear * 32768.0f);
+}
+
 /* The volume, to the kernel. With volume_lock held. */
 static void
 volume_to_kernel(Float32 level)
@@ -323,6 +393,22 @@ volume_to_kernel(Float32 level)
 	}
 	say("darwin: audio: the volume is %.3f: %s%.1f dB under the loudest\n", level, v.muted ? "silence, " : "",
 	    v.below / 8.0);
+}
+
+/* The receiver's volume, to the kernel: the call's downlink volume (0..100). */
+static void
+receiver_volume_to_kernel(Float32 level)
+{
+	struct darwin_audio_call_volume v = { (uint32_t)lroundf(level * 100.0f), level <= 0 };
+
+	if (v.percent > 100) {
+		v.percent = 100;
+	}
+	if (sink < 0 || ioctl(sink, DARWIN_AUDIO_SET_CALL_VOLUME, &v) < 0) {
+		say("darwin: audio: the receiver volume %.3f could not be given to the kernel (%s)\n", level, strerror(errno));
+		return;
+	}
+	say("darwin: audio: the receiver volume is %.3f (%u%%%s)\n", level, v.percent, v.muted ? ", muted" : "");
 }
 
 /* The device with this object number, or the one this stream belongs to; NULL = neither. */
@@ -378,12 +464,49 @@ release(__unused void *driver)
 	return 1;
 }
 
+/* A number boot-arg NAME=VALUE in the kernel's boot-args (a whole word), or `otherwise'. */
+static long
+boot_arg(const char *args, const char *name, long otherwise)
+{
+	size_t n = strlen(name);
+
+	for (const char *p = args; (p = strstr(p, name)) != NULL; p += n) {
+		if ((p == args || p[-1] == ' ') && p[n] == '=') {
+			return strtol(p + n + 1, NULL, 0);
+		}
+	}
+	return otherwise;
+}
+
+/* the receiver, if the boot-args ask for it: see receiver_on */
+static void
+receiver_setup(void)
+{
+	char args[1024];
+	size_t length = sizeof(args) - 1;
+
+	memset(args, 0, sizeof(args));
+	if (sysctlbyname("kern.bootargs", args, &length, NULL, 0) != 0 || boot_arg(args, "voice_audio", 0) < 3 ||
+	    boot_arg(args, "voice_route_ios", 0) != 1) {
+		return;
+	}
+	for (unsigned i = 0; i < DEVICES; i++) {
+		if (devices[i].object == OBJECT_CODEC) {
+			devices[i].output = OBJECT_CODEC_OUTPUT;
+			devices[i].output_channels = 1;
+			receiver_on = true;
+		}
+	}
+	say("darwin: audio: the receiver is a route as well (voice_audio=3 voice_route_ios=1)\n");
+}
+
 static OSStatus
 initialize(__unused AudioServerPlugInDriverRef driver, AudioServerPlugInHostRef the_host)
 {
 	mach_timebase_info_data_t timebase;
 
 	host = the_host;
+	receiver_setup();
 	mach_timebase_info(&timebase);
 	ticks_per_frame = 1e9 * timebase.denom / timebase.numer / DARWIN_AUDIO_RATE;
 	sink = open(DARWIN_AUDIO_DEVICE, O_WRONLY);
@@ -424,7 +547,7 @@ struct value {
 	bool empty;
 	bool string;                    /* a CFString: whoever is given it gets a reference of their own */
 	union {
-		UInt32 words[4];
+		UInt32 words[8];         /* (LIST: the codec's owned objects are 6 with audio_routes=1; the union is 56 bytes anyway) */
 		Float64 number;
 		Float32 decimal;
 		CFStringRef string;
@@ -530,6 +653,76 @@ property(AudioObjectID object, const AudioObjectPropertyAddress *address, UInt32
 		}
 		return v;
 	}
+	if (object == OBJECT_CODEC_RECEIVER_MUTE) {
+		if (!receiver_on) {
+			return v;
+		}
+		switch (selector) {
+		case kAudioObjectPropertyBaseClass:
+			WORD(kAudioBooleanControlClassID);
+			break;
+		case kAudioObjectPropertyClass:
+			WORD(kAudioMuteControlClassID);
+			break;
+		case kAudioObjectPropertyOwner:
+			WORD(OBJECT_CODEC);
+			break;
+		case kAudioObjectPropertyOwnedObjects:
+			v.empty = true;
+			break;
+		case kAudioControlPropertyScope:
+			WORD(receiver_mute.mScope);
+			break;
+		case kAudioControlPropertyElement:
+			WORD(receiver_mute.mElement);
+			break;
+		case kAudioBooleanControlPropertyValue:
+			WORD(__atomic_load_n(&receiver_muted, __ATOMIC_RELAXED));
+			break;
+		}
+		return v;
+	}
+	if (object == OBJECT_CODEC_RECEIVER_VOLUME) {
+		if (!receiver_on) {
+			return v;
+		}
+		switch (selector) {
+		case kAudioObjectPropertyBaseClass:
+			WORD(kAudioLevelControlClassID);
+			break;
+		case kAudioObjectPropertyClass:
+			WORD(kAudioVolumeControlClassID);
+			break;
+		case kAudioObjectPropertyOwner:
+			WORD(OBJECT_CODEC);
+			break;
+		case kAudioObjectPropertyOwnedObjects:
+			v.empty = true;
+			break;
+		case kAudioControlPropertyScope:
+			WORD(kAudioObjectPropertyScopeOutput);
+			break;
+		case kAudioControlPropertyElement:
+			WORD(RECEIVER_ELEMENT);
+			break;
+		case kAudioLevelControlPropertyScalarValue:
+			FLOAT(receiver_volume);
+			break;
+		case kAudioLevelControlPropertyDecibelValue:
+			FLOAT(scalar_to_db(receiver_volume));
+			break;
+		case kAudioLevelControlPropertyDecibelRange:
+			v.u.range.mMinimum = -VOLUME_RANGE_DB;
+			v.u.range.mMaximum = 0;
+			v.size = sizeof(AudioValueRange);
+			break;
+		case kAudioLevelControlPropertyConvertScalarToDecibels:
+		case kAudioLevelControlPropertyConvertDecibelsToScalar:
+			FLOAT(0);
+			break;
+		}
+		return v;
+	}
 	if (object != OBJECT_PLUGIN && d == NULL) {
 		return v;
 	}
@@ -601,7 +794,16 @@ property(AudioObjectID object, const AudioObjectPropertyAddress *address, UInt32
 			break;
 		case kAudioDevicePropertyDeviceCanBeDefaultDevice:
 		case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice:
-			WORD(d->output != 0);
+			/* The Codec is the default input (VirtualAudio needs it for the built-in microphone and phone calls);
+			 * its receiver output, with voice_route_ios, is no default: system sound stays with the speaker. */
+			WORD(scope == kAudioObjectPropertyScopeInput ? d->object == OBJECT_CODEC :
+			    d->output != 0 && d->object != OBJECT_CODEC);
+			break;
+		case kAudioDevicePropertyMute:
+			if (receiver_on && object == OBJECT_CODEC && scope == receiver_mute.mScope &&
+			    address->mElement == receiver_mute.mElement) {
+				WORD(__atomic_load_n(&receiver_muted, __ATOMIC_RELAXED));
+			}
 			break;
 		case kAudioDevicePropertyDeviceIsRunning:
 			WORD(d->running != 0);
@@ -621,14 +823,25 @@ property(AudioObjectID object, const AudioObjectPropertyAddress *address, UInt32
 			if (selector == kAudioObjectPropertyOwnedObjects && d->object == OBJECT_CODEC && scope != kAudioObjectPropertyScopeOutput) {
 				LIST(OBJECT_CODEC_SOURCE);
 			}
+			if (receiver_on && selector == kAudioObjectPropertyOwnedObjects && d->object == OBJECT_CODEC &&
+			    scope != kAudioObjectPropertyScopeInput) {
+				LIST(OBJECT_CODEC_RECEIVER_MUTE);
+				LIST(OBJECT_CODEC_RECEIVER_VOLUME);
+			}
 			v.empty = v.size == 0;
 			break;
 		case kAudioObjectPropertyControlList:
 			if (d->object == OBJECT_SPEAKER) {
 				LIST(OBJECT_SPEAKER_VOLUME);
 			}
-			if (d->object == OBJECT_CODEC) {
-				LIST(OBJECT_CODEC_SOURCE);
+			if (d->object == OBJECT_CODEC && !receiver_on) {
+				LIST(OBJECT_CODEC_SOURCE);      /* (as before the receiver: whatever the scope) */
+			} else if (d->object == OBJECT_CODEC) {
+				if (scope != kAudioObjectPropertyScopeOutput) LIST(OBJECT_CODEC_SOURCE);
+				if (scope != kAudioObjectPropertyScopeInput) {
+					LIST(OBJECT_CODEC_RECEIVER_MUTE);
+					LIST(OBJECT_CODEC_RECEIVER_VOLUME);
+				}
 			}
 			v.empty = v.size == 0;
 			break;
@@ -669,6 +882,9 @@ property(AudioObjectID object, const AudioObjectPropertyAddress *address, UInt32
 			break;
 #endif
 		case kAudioDevicePropertyPreferredChannelsForStereo:
+			if (receiver_on && d->object == OBJECT_CODEC && scope == kAudioObjectPropertyScopeOutput) {
+				break;
+			}
 			v.u.words[0] = 1;
 			v.u.words[1] = 2;
 			v.size = 2 * sizeof(UInt32);
@@ -781,15 +997,18 @@ is_property_settable(AudioServerPlugInDriverRef driver, AudioObjectID object, pi
 		return kAudioHardwareUnknownPropertyError;
 	}
 	/* the rate and the formats can be "set", to the ones there are; the volume can be set */
-	if (object == OBJECT_SPEAKER_VOLUME) {
+	if (object == OBJECT_SPEAKER_VOLUME || object == OBJECT_CODEC_RECEIVER_VOLUME) {
 		*settable = address->mSelector == kAudioLevelControlPropertyScalarValue ||
 		    address->mSelector == kAudioLevelControlPropertyDecibelValue;
 	} else if (object == OBJECT_CODEC_SOURCE) {
 		*settable = address->mSelector == kAudioSelectorControlPropertyCurrentItem;
+	} else if (object == OBJECT_CODEC_RECEIVER_MUTE) {
+		*settable = address->mSelector == kAudioBooleanControlPropertyValue;
 	} else if (object == OBJECT_PLUGIN) {
 		*settable = false;
 	} else if (object == d->object) {
-		*settable = address->mSelector == kAudioDevicePropertyNominalSampleRate;
+		*settable = address->mSelector == kAudioDevicePropertyNominalSampleRate ||
+		    (receiver_on && address->mSelector == kAudioDevicePropertyMute);
 	} else {
 		*settable = address->mSelector == kAudioStreamPropertyIsActive ||
 		    address->mSelector == kAudioStreamPropertyVirtualFormat || address->mSelector == kAudioStreamPropertyPhysicalFormat;
@@ -818,7 +1037,9 @@ get_property_data(AudioServerPlugInDriverRef driver, AudioObjectID object, pid_t
 	if (address == NULL || size == NULL || data == NULL || !has_property(driver, object, client, address)) {
 		return object < OBJECT_PLUGIN || object > OBJECT_LAST ? kAudioHardwareBadObjectError : kAudioHardwareUnknownPropertyError;
 	}
-	if (object == OBJECT_SPEAKER_VOLUME && (address->mSelector == kAudioLevelControlPropertyConvertScalarToDecibels ||
+	trace_property("get", object, address, 0);
+	if ((object == OBJECT_SPEAKER_VOLUME || object == OBJECT_CODEC_RECEIVER_VOLUME) &&
+	    (address->mSelector == kAudioLevelControlPropertyConvertScalarToDecibels ||
 	    address->mSelector == kAudioLevelControlPropertyConvertDecibelsToScalar)) {
 		/* what is in the buffer, converted where it is */
 		if (room < sizeof(Float32)) {
@@ -861,7 +1082,8 @@ set_property_data(AudioServerPlugInDriverRef driver, AudioObjectID object, pid_t
 	if (!settable) {
 		return kAudioHardwareIllegalOperationError;
 	}
-	if (object == OBJECT_SPEAKER_VOLUME) {
+	trace_property("set", object, address, size);
+	if (object == OBJECT_SPEAKER_VOLUME || object == OBJECT_CODEC_RECEIVER_VOLUME) {
 		AudioObjectPropertyAddress changed[2] = {
 			{ kAudioLevelControlPropertyScalarValue, kAudioObjectPropertyScopeGlobal, 0 },
 			{ kAudioLevelControlPropertyDecibelValue, kAudioObjectPropertyScopeGlobal, 0 },
@@ -876,12 +1098,21 @@ set_property_data(AudioServerPlugInDriverRef driver, AudioObjectID object, pid_t
 		    !(wanted > 0) ? 0 : wanted > 1 ? 1 : wanted;
 		pthread_mutex_lock(&volume_lock);
 		pthread_mutex_lock(&lock);
-		volume = wanted;
+		if (object == OBJECT_SPEAKER_VOLUME) {
+			volume = wanted;
+			__atomic_store_n(&sample_gain, level_gain(wanted), __ATOMIC_RELEASE);
+		} else {
+			receiver_volume = wanted;
+		}
 		pthread_mutex_unlock(&lock);
-		volume_to_kernel(wanted);
+		if (object == OBJECT_SPEAKER_VOLUME) {
+			volume_to_kernel(wanted);
+		} else {
+			receiver_volume_to_kernel(wanted);
+		}
 		pthread_mutex_unlock(&volume_lock);
 		if (host != NULL) {
-			host->PropertiesChanged(host, OBJECT_SPEAKER_VOLUME, 2, changed);
+			host->PropertiesChanged(host, object, 2, changed);
 		}
 		return 0;
 	}
@@ -912,6 +1143,19 @@ set_property_data(AudioServerPlugInDriverRef driver, AudioObjectID object, pid_t
 		}
 		return 0;
 	}
+	if (receiver_on && (object == OBJECT_CODEC_RECEIVER_MUTE || address->mSelector == kAudioDevicePropertyMute)) {
+		if (size != sizeof(UInt32)) {
+			return kAudioHardwareBadPropertySizeError;
+		}
+		bool muted = *(const UInt32 *)data != 0;
+		say("darwin: audio: receiver mute <- %d (object %u)\n", (int)muted, (unsigned)object);
+		bool old = __atomic_exchange_n(&receiver_muted, muted, __ATOMIC_RELAXED);
+		if (old != muted && host != NULL) {
+			host->PropertiesChanged(host, OBJECT_CODEC_RECEIVER_MUTE, 1, &receiver_mute_value);
+			host->PropertiesChanged(host, OBJECT_CODEC, 1, &receiver_mute);
+		}
+		return 0;
+	}
 	if (address->mSelector == kAudioStreamPropertyIsActive) {
 		if (size != sizeof(UInt32)) {
 			return kAudioHardwareBadPropertySizeError;
@@ -929,10 +1173,16 @@ set_property_data(AudioServerPlugInDriverRef driver, AudioObjectID object, pid_t
 		return kAudioHardwareBadPropertySizeError;
 	} else {
 		const AudioStreamBasicDescription *wanted = data, format = format_of(object);
-
-		return wanted->mSampleRate == format.mSampleRate && wanted->mFormatID == format.mFormatID &&
+		OSStatus r = wanted->mSampleRate == format.mSampleRate && wanted->mFormatID == format.mFormatID &&
 		       wanted->mChannelsPerFrame == format.mChannelsPerFrame && wanted->mBitsPerChannel == format.mBitsPerChannel &&
 		       (wanted->mFormatFlags & kAudioFormatFlagIsSignedInteger) ? 0 : kAudioDeviceUnsupportedFormatError;
+
+		say("darwin: audio: format %s on stream %u, sel '%c%c%c%c': %g Hz, '%.4s', flags %#x, %u ch, %u bits, bpf %u -> %d\n",
+		    r == 0 ? "set" : "REFUSED", (unsigned)object, (int)(address->mSelector >> 24 & 0xff),
+		    (int)(address->mSelector >> 16 & 0xff), (int)(address->mSelector >> 8 & 0xff), (int)(address->mSelector & 0xff),
+		    wanted->mSampleRate, (const char *)&wanted->mFormatID, (unsigned)wanted->mFormatFlags,
+		    (unsigned)wanted->mChannelsPerFrame, (unsigned)wanted->mBitsPerChannel, (unsigned)wanted->mBytesPerFrame, (int)r);
+		return r;
 	}
 }
 
@@ -944,23 +1194,23 @@ set_property_data(AudioServerPlugInDriverRef driver, AudioObjectID object, pid_t
 static int mic = -1;
 static UInt64 mic_frames, mic_heard, mic_short;
 static UInt64 mic_first;                /* the frames asked for before the first samples came (said at the stop) */
-static int mic_peak;
+static int mic_peak, mic_out_peak;
 
 static void
 codec_open(void)
 {
 	mic = open("/dev/darwin-mic", O_RDONLY | O_NONBLOCK);
 	mic_frames = mic_heard = mic_short = mic_first = 0;
-	mic_peak = 0;
+	mic_peak = mic_out_peak = 0;
 	say("darwin: audio: the microphone is listened to (/dev/darwin-mic: %s)\n", mic < 0 ? strerror(errno) : "open");
 }
 
 static void
 codec_close(void)
 {
-	say("darwin: audio: the microphone stops: %llu.%02llu s asked for, %llu.%02llu s of it from the kernel (peak %d of 32768), "
+	say("darwin: audio: the microphone stops: %llu.%02llu s asked for, %llu.%02llu s of it from the kernel (peak %d, out peak %d of 32768), "
 	    "%llu reads short\n", mic_frames / DARWIN_AUDIO_RATE, mic_frames % DARWIN_AUDIO_RATE * 100 / DARWIN_AUDIO_RATE,
-	    mic_heard / DARWIN_AUDIO_RATE, mic_heard % DARWIN_AUDIO_RATE * 100 / DARWIN_AUDIO_RATE, mic_peak, mic_short);
+	    mic_heard / DARWIN_AUDIO_RATE, mic_heard % DARWIN_AUDIO_RATE * 100 / DARWIN_AUDIO_RATE, mic_peak, mic_out_peak, mic_short);
 	if (mic_heard > 0) {
 		say("darwin: audio: the microphone's first samples were %llu.%02llu s after the input started\n",
 		    mic_first / DARWIN_AUDIO_RATE, mic_first % DARWIN_AUDIO_RATE * 100 / DARWIN_AUDIO_RATE);
@@ -971,50 +1221,66 @@ codec_close(void)
 	mic = -1;
 }
 
-static void
-codec_read_mono(int16_t *samples, UInt32 frames)
-{
-	ssize_t got = mic >= 0 ? read(mic, samples, (size_t)frames * 2) : -1;
-	UInt32 have = got > 0 ? (UInt32)got / 2 : 0;
-
-	/* (said when the input stops: this is the I/O thread, which must not wait on the log) */
-	if (have > 0 && mic_heard == 0) {
-		mic_first = mic_frames;
-	}
-	for (UInt32 i = 0; i < have; i++) {
-		int v = samples[i] < 0 ? -samples[i] : samples[i];
-
-		mic_peak = v > mic_peak ? v : mic_peak;
-	}
-	if (have < frames) {
-		memset(samples + have, 0, (size_t)(frames - have) * 2);
-		mic_short += mic_heard > 0;
-	}
-	mic_frames += frames;
-	mic_heard += have;
-}
-
-/* the codec's input: the microphone's samples in each of its CODEC_CHANNELS channels */
+/*
+ * the codec's input: /dev/darwin-mic gives 16-bit stereo frames at 48 kHz, left = the bottom
+ * microphone (ADC1/AMIC1), right = the top one (ADC2/AMIC3). On iOS 27 the codec has four input
+ * channels, the product's four microphones: imic (0) and lmic (3) are the bottom microphone,
+ * smic (1) and fmic (2) the top one.
+ */
 static void
 codec_read(int16_t *samples, UInt32 frames)
 {
-#if CODEC_CHANNELS > 1
-	static int16_t mono[4096];
+	static int16_t stereo[4096 * 2];
 
+	/* (receiver_on) The codec can now be started for receiver output alone. Open the input at its first read. */
+	if (receiver_on && mic < 0 && !mic_frames) {
+		codec_open();
+	}
 	for (UInt32 done = 0; done < frames;) {
 		UInt32 n = frames - done < 4096 ? frames - done : 4096;
+		ssize_t got = mic >= 0 ? read(mic, stereo, (size_t)n * 4) : -1;
+		UInt32 have = got > 0 ? (UInt32)got / 4 : 0;
 
-		codec_read_mono(mono, n);
-		for (UInt32 i = 0; i < n; i++) {
+		if (have > 0 && mic_heard == 0) {
+			mic_first = mic_frames;
+		}
+		for (UInt32 i = 0; i < have; i++) {
+			int b = stereo[2 * i] < 0 ? -stereo[2 * i] : stereo[2 * i];
+			int t = stereo[2 * i + 1] < 0 ? -stereo[2 * i + 1] : stereo[2 * i + 1];
+
+			if (b > mic_peak) {
+				mic_peak = b;
+			}
+			if (t > mic_peak) {
+				mic_peak = t;
+			}
+		}
+		for (UInt32 i = 0; i < have; i++) {
 			for (UInt32 c = 0; c < CODEC_CHANNELS; c++) {
-				samples[(done + i) * CODEC_CHANNELS + c] = mono[i];
+#if CODEC_CHANNELS > 1
+				int top = c == 1 || c == 2;     /* smic, fmic: the top microphone */
+
+				samples[(done + i) * CODEC_CHANNELS + c] = top ? stereo[2 * i + 1] : stereo[2 * i];
+#else
+				samples[(done + i) * CODEC_CHANNELS + c] = stereo[2 * i];
+#endif
+			}
+		}
+		if (have < n) {
+			memset(samples + (done + have) * CODEC_CHANNELS, 0, (size_t)(n - have) * CODEC_CHANNELS * 2);
+			mic_short += mic_heard > 0;
+		}
+		mic_frames += n;
+		mic_heard += have;
+		for (UInt32 i = 0; i < n * CODEC_CHANNELS; i++) {
+			int v = samples[(done) * CODEC_CHANNELS + i] < 0 ? -samples[(done) * CODEC_CHANNELS + i] : samples[(done) * CODEC_CHANNELS + i];
+
+			if (v > mic_out_peak) {
+				mic_out_peak = v;
 			}
 		}
 		done += n;
 	}
-#else
-	codec_read_mono(samples, frames);
-#endif
 }
 
 static void haptic_open(void);
@@ -1040,6 +1306,7 @@ start_io(__unused AudioServerPlugInDriverRef driver, AudioObjectID object, __unu
 	}
 	pthread_mutex_unlock(&lock);
 	if (first) {
+		say("darwin: audio: start_io object %u (stream %u)\n", (unsigned)object, (unsigned)d->output);
 		/* (the speaker's: the actuator has an output too, and starting it is no reason to count the speaker's afresh) */
 		if (d->object == OBJECT_SPEAKER) {
 			say("darwin: audio: playing\n");
@@ -1048,7 +1315,11 @@ start_io(__unused AudioServerPlugInDriverRef driver, AudioObjectID object, __unu
 			haptic_open();
 		}
 		if (d->object == OBJECT_CODEC) {
-			codec_open();
+			if (receiver_on) {
+				mic_frames = 0;         /* (the microphone opened by its first read: codec_read()) */
+			} else {
+				codec_open();
+			}
 		}
 	}
 	pthread_mutex_unlock(&io_lock);
@@ -1069,8 +1340,11 @@ stop_io(__unused AudioServerPlugInDriverRef driver, AudioObjectID object, __unus
 	last = d->running != 0 && --d->running == 0;
 	pthread_mutex_unlock(&lock);
 	if (last) {
+		say("darwin: audio: stop_io object %u\n", (unsigned)object);
 		if (d->object == OBJECT_CODEC) {
-			codec_close();
+			if (!receiver_on || mic_frames || mic >= 0) {
+				codec_close();
+			}
 		} else if (d->object == OBJECT_ACTUATOR) {
 			haptic_stopped();
 		} else if (d->output != 0) {
@@ -1133,7 +1407,7 @@ begin_end_io_operation(__unused AudioServerPlugInDriverRef driver, __unused Audi
 /*
  * What Darwin plays on the actuator -- the haptics: the system's feedbacks and the ringer's vibration,
  * CoreHaptics' patterns, UIKit's feedbacks, as waveforms of one channel -- goes to the kernel's motor
- * driver (/dev/darwin-haptic, bsd/dev/board/input/haptic.c, haptic=5), which plays Android's own
+ * driver (/dev/darwin-haptic, bsd/dev/board/haptic.c, haptic=5), which plays Android's own
  * waveforms on the phone's motor by it. (Darwin plays on this device at all only because the device
  * tree says the phone's haptics are "closed-loop": see mkidentity.py.) Said the first time, and when
  * the actuator stops how often and how loud.
@@ -1209,9 +1483,24 @@ do_io_operation(__unused AudioServerPlugInDriverRef driver, __unused AudioObject
 	} else if (operation == kAudioServerPlugInIOOperationReadInput) {
 		/* the speaker's and Hawking's inputs: silence */
 		memset(buffer, 0, (size_t)frames * 2 * d->input_channels);
+	} else if (receiver_on && operation == kAudioServerPlugInIOOperationWriteMix && stream == OBJECT_CODEC_OUTPUT) {
+		/* the receiver's output is silence here: cellular call audio comes straight from the DSP to the earpiece */
 	} else if (operation == kAudioServerPlugInIOOperationWriteMix && stream == OBJECT_ACTUATOR_OUTPUT) {
 		actuator_write(buffer, frames);
 	} else if (operation == kAudioServerPlugInIOOperationWriteMix && stream == d->output) {
+		uint32_t gain = __atomic_load_n(&sample_gain, __ATOMIC_RELAXED);
+
+		/* the TFA9874's gain is left at Android's level: Darwin's volume is applied to the samples here */
+		if (gain != 32768 && frames > 0) {
+			int16_t *samples = (int16_t *)buffer;
+			UInt32 count = frames * d->output_channels;
+
+			for (UInt32 i = 0; i < count; i++) {
+				int32_t v = ((int32_t)samples[i] * (int32_t)gain) >> 15;
+
+				samples[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+			}
+		}
 		/* the kernel takes it all or leaves it: this thread must not wait */
 		if (sink < 0 || write(sink, buffer, (size_t)frames * DARWIN_AUDIO_FRAME) < 0) {
 			refused += frames;

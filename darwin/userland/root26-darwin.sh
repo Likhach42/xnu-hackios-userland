@@ -293,6 +293,7 @@ cat > "$T/etc/inject.conf" <<'CONF'
 /darwin/lib/libdarwin-app.dylib Sileo
 /darwin/lib/libdarwin-mad.dylib mobileactivationd
 /darwin/lib/libdarwin-setup.dylib Setup
+/darwin/lib/libdarwin-callroute.dylib InCallService
 CONF
 if [ -f "$T/lib/libdarwin-cellular.dylib" ]; then
 	echo "/darwin/lib/libdarwin-cellular.dylib CommCenter SpringBoard Preferences AppStore Setup" >> "$T/etc/inject.conf"
@@ -300,6 +301,7 @@ fi
 echo "/darwin/lib/libdarwin-phone.dylib imagent MobileSMS MobilePhone SpringBoard Contacts InCallService" >> "$T/etc/inject.conf"
 # (libdarwin-tweaks: the package manager's tweaks, in Settings, where a tweak's own pane belongs; SpringBoard's
 # library opens it by itself. libdarwin-app: what killed Sileo, the prefix's application. As on 16.5.)
+[ -f "$OBJ/libdarwin-heic.dylib" ] && echo "/darwin/lib/libdarwin-heic.dylib chronod videocodecd replayd" >> "$T/etc/inject.conf"
 # INJECT_MORE="LIBRARY NAME ...": one more line of etc/inject.conf, as it is (a library of $OBJ under /darwin/lib, for a probe)
 [ -z "${INJECT_MORE:-}" ] || echo "$INJECT_MORE" >> $T/etc/inject.conf
 # LAYERS="NAME ...": these applications write down their layer tree on the notification com.darwin.layers
@@ -311,6 +313,9 @@ echo "/darwin/lib/libdarwin-phone.dylib imagent MobileSMS MobilePhone SpringBoar
 PLAIN=()
 if [ -n "$BOARD" ] && [ -d "$IOS_REPO/firmware/$BOARD/fw" ]; then
 	cp -r "$IOS_REPO/firmware/$BOARD/fw" "$T/fw"
+	if [ -d "$IOS_REPO/firmware/$BOARD/venus" ]; then
+		cp -r "$IOS_REPO/firmware/$BOARD/venus" "$T/venus"
+	fi
 	# the network the radio is to join (its name, then its passphrase) is a secret, as userland/base/build.sh
 	# treats it: left out with SHARE=1, and otherwise readable by its owner alone
 	rm -f "$T/fw/network"
@@ -331,6 +336,34 @@ fi
 mkdir -p "$T/lib/DarwinAudio.driver"
 cp "$OBJ/DarwinAudio" "$T/lib/DarwinAudio.driver/DarwinAudio"
 cp "$RN/../../userland/components/audio/audio_plugin.plist" "$T/lib/DarwinAudio.driver/Info.plist"
+# corepref (components/corepref): CoreMedia's wirelessdisplay_max_count=1, which ReplayKit needs for the recording's
+# virtual display; it is built by inj26.sh into obj/.
+[ ! -x "$OBJ/corepref" ] || { mkdir -p "$T/bin"; cp "$OBJ/corepref" "$T/bin/corepref"; }
+# working D53p tunings overlay (the headset_general speaker graph, native AU/VPV9, Haptics) and its two bind mount
+# helpers: Apple's tunings are not in the repository, so the IOS tree keeps them in audio-overlay (see darwin/README.md).
+if [ -d "$IOS/audio-overlay" ]; then
+	mkdir -p "$T/lib" "$T/bin" "$T/mnt"
+	cp -a "$IOS/audio-overlay/lib/." "$T/lib/"
+	cp -a "$IOS/audio-overlay/bin/vadoverlay" "$IOS/audio-overlay/bin/uioverlay" "$T/bin/"
+	cp -a "$IOS/audio-overlay/mnt/." "$T/mnt/"
+	echo "  D53p audio overlay and bind helpers: lib/D53pVAD, lib/D53pAU, lib/D53pVPV9, lib/D53pTunings, bin/vadoverlay, bin/uioverlay"
+fi
+# VideoToolbox's decoder/encoder bundles for the phone's video hardware (inj26.sh)
+if [ -f "$OBJ/DarwinVideo" ]; then
+	mkdir -p "$T/lib" "$T/videodecoders"
+	cp "$OBJ/DarwinVideo" "$T/lib/ExampleIPB.videodecoder"
+	VD=$IOS/rootfs/System/Library/VideoDecoders
+	if [ -d "$VD" ]; then
+		cp -R "$VD"/. "$T/videodecoders/"
+	fi
+	cp "$OBJ/DarwinVideo" "$T/videodecoders/ExampleIPB.videodecoder"
+fi
+[ ! -f "$OBJ/DarwinVideoEncoder" ] || { mkdir -p "$T/lib"; cp "$OBJ/DarwinVideoEncoder" "$T/lib/DarwinVideoEncoder"; }
+# speaker_chain=1..3: full copies of VAD with the speaker effects bypassed (init binds one over VAD by name)
+VAD=$IOS/image-tree-12pro/Library/Audio/Tunings/D53p/VAD
+if [ -d "$VAD" ]; then
+	python3 "$RN/tools/speaker_chain.py" make "$VAD" "$T/speaker-chain"
+fi
 # The GPU driver's plug-in (the kernel's gpu/build.sh), as /darwin/lib/DarwinMetal.bundle, the name the system images'
 # /System/Library/Extensions/DarwinMetal.bundle leads to. GPU_PLUGIN=FILE: another build of it
 GPU_PLUGIN=${GPU_PLUGIN:-$IOS_REPO/gpu/out/plugin/Gpu}

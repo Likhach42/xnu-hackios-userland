@@ -226,6 +226,46 @@ flash_root(const char *dev)
 		if (ok) {
 			chdir("/");
 			check(bind_dir("/private/preboot/darwin", "/darwin"), "this image back on /darwin");
+
+   /*
+    * darwin_vdec=1 (or hakios_vdec=1): this image's videodecoders shown over VideoDecoders, so VideoToolbox finds
+    * our decoder (userland/components/video/video_decoder.c)
+    */
+   const char *vdec = boot_arg("darwin_vdec");
+   struct stat vst;
+   if ((vdec == NULL || strcmp(vdec, "1") != 0) && (vdec = boot_arg("hakios_vdec")) == NULL) {
+   	vdec = "";
+   }
+   if (strcmp(vdec, "1") == 0 && stat("/darwin/videodecoders/ExampleIPB.videodecoder", &vst) == 0 &&
+       bind_dir("/darwin/videodecoders", "/System/Library/VideoDecoders")) {
+   	printf("  darwin: video decoders: ours bound on /System/Library/VideoDecoders\n");
+   }
+   /*
+    * speaker_chain=N (default 0: Apple): /darwin/speaker-chain/N, a full copy of VAD with effects bypassed
+    */
+   const char *sc = boot_arg("speaker_chain");
+   const char *vad = "/Library/Audio/Tunings/D53p/VAD";
+   if (sc != NULL && (strcmp(sc, "1") == 0 || strcmp(sc, "2") == 0 || strcmp(sc, "3") == 0)) {
+   	char dir[64], probe[96];
+   	struct stat sc_st;
+   	char *q;
+   	strcpy(dir, "/darwin/speaker-chain/");
+   	q = dir + strlen(dir);
+   	strcpy(q, sc);
+   	strcpy(probe, dir);
+   	q = probe + strlen(probe);
+   	strcpy(q, "/d53p_speaker_general.austrip");
+   	if (stat(probe, &sc_st) == 0 && bind_dir(dir, vad)) {
+   		printf("  darwin: speaker chain: level %s (speaker_chain=%s) over %s\n", sc, sc, vad);
+   	} else {
+   		printf("  darwin: speaker chain: Apple's (speaker_chain=%s, no %s)\n", sc, probe);
+   	}
+   }
+   if (stat("/darwin/lib/BTAudioHALPlugin.driver", &fw_st) == 0) {
+   	check(synthetic_dir("/System/Library/Audio/Plug-Ins/HAL/BTAudioHALPlugin.driver") &&
+   	    bind_dir("/darwin/lib/BTAudioHALPlugin.driver", "/System/Library/Audio/Plug-Ins/HAL/BTAudioHALPlugin.driver"),
+   	    "the Bluetooth audio plug-in in the HAL directory");
+   }
 		}
 		return;
 	}
@@ -304,6 +344,46 @@ flash_root(const char *dev)
 	mount_cryptex("OS", ",c=1", devpath);
 	mount_cryptex("App", ",c=2", devpath);
 	check(bind_dir("/private/preboot/darwin", "/darwin"), "this image back on /darwin");
+
+ /*
+  * darwin_vdec=1 (or hakios_vdec=1): this image's videodecoders shown over VideoDecoders, so VideoToolbox finds
+  * our decoder (userland/components/video/video_decoder.c)
+  */
+ const char *vdec = boot_arg("darwin_vdec");
+ struct stat vst;
+ if ((vdec == NULL || strcmp(vdec, "1") != 0) && (vdec = boot_arg("hakios_vdec")) == NULL) {
+ 	vdec = "";
+ }
+ if (strcmp(vdec, "1") == 0 && stat("/darwin/videodecoders/ExampleIPB.videodecoder", &vst) == 0 &&
+     bind_dir("/darwin/videodecoders", "/System/Library/VideoDecoders")) {
+ 	printf("  darwin: video decoders: ours bound on /System/Library/VideoDecoders\n");
+ }
+ /*
+  * speaker_chain=N (default 0: Apple): /darwin/speaker-chain/N, a full copy of VAD with effects bypassed
+  */
+ const char *sc = boot_arg("speaker_chain");
+ const char *vad = "/Library/Audio/Tunings/D53p/VAD";
+ if (sc != NULL && (strcmp(sc, "1") == 0 || strcmp(sc, "2") == 0 || strcmp(sc, "3") == 0)) {
+ 	char dir[64], probe[96];
+ 	struct stat sc_st;
+ 	char *q;
+ 	strcpy(dir, "/darwin/speaker-chain/");
+ 	q = dir + strlen(dir);
+ 	strcpy(q, sc);
+ 	strcpy(probe, dir);
+ 	q = probe + strlen(probe);
+ 	strcpy(q, "/d53p_speaker_general.austrip");
+ 	if (stat(probe, &sc_st) == 0 && bind_dir(dir, vad)) {
+ 		printf("  darwin: speaker chain: level %s (speaker_chain=%s) over %s\n", sc, sc, vad);
+ 	} else {
+ 		printf("  darwin: speaker chain: Apple's (speaker_chain=%s, no %s)\n", sc, probe);
+ 	}
+ }
+ if (stat("/darwin/lib/BTAudioHALPlugin.driver", &fw_st) == 0) {
+ 	check(synthetic_dir("/System/Library/Audio/Plug-Ins/HAL/BTAudioHALPlugin.driver") &&
+ 	    bind_dir("/darwin/lib/BTAudioHALPlugin.driver", "/System/Library/Audio/Plug-Ins/HAL/BTAudioHALPlugin.driver"),
+ 	    "the Bluetooth audio plug-in in the HAL directory");
+ }
 	flash_root_mode = 1;
 }
 
