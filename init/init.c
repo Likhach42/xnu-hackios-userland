@@ -179,6 +179,28 @@ mount_cryptex(const char *name, const char *container, const char *flashdev)
 
 static int first_line(const char *file, char *buf, size_t size);
 
+/*
+ * Metal looks for its plug-in at /System/Library/Extensions/<MetalPluginName>.bundle.
+ * The flashed system images made before the driver was renamed DarwinMetal have only
+ * HakiosMetal.bundle there (a link into /hakios, which this chain does not mount); the
+ * small image this chain mounts on /darwin carries the driver at lib/DarwinMetal.bundle.
+ * Put it in place as a synthetic directory of the read-only root when it is missing.
+ */
+static void
+bind_metal_plugin(void)
+{
+	struct stat st;
+
+	if (stat("/System/Library/Extensions/DarwinMetal.bundle", &st) == 0 ||
+	    stat("/darwin/lib/DarwinMetal.bundle", &st) != 0) {
+		return;
+	}
+	if (synthetic_dir("/System/Library/Extensions/DarwinMetal.bundle") &&
+	    bind_dir("/darwin/lib/DarwinMetal.bundle", "/System/Library/Extensions/DarwinMetal.bundle")) {
+		printf("  darwin: Metal plug-in bound on /System/Library/Extensions/DarwinMetal.bundle\n");
+	}
+}
+
 static void
 flash_root(const char *dev)
 {
@@ -230,6 +252,7 @@ flash_root(const char *dev)
 		if (ok) {
 			chdir("/");
 			check(bind_dir("/private/preboot/darwin", "/darwin"), "this image back on /darwin");
+			bind_metal_plugin();
 
    /*
     * darwin_vdec=1 (or hakios_vdec=1): this image's videodecoders shown over VideoDecoders, so VideoToolbox finds
@@ -348,6 +371,7 @@ flash_root(const char *dev)
 	mount_cryptex("OS", ",c=1", devpath);
 	mount_cryptex("App", ",c=2", devpath);
 	check(bind_dir("/private/preboot/darwin", "/darwin"), "this image back on /darwin");
+	bind_metal_plugin();
 
  /*
   * darwin_vdec=1 (or hakios_vdec=1): this image's videodecoders shown over VideoDecoders, so VideoToolbox finds
