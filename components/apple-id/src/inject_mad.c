@@ -128,16 +128,9 @@ static void (*old_get_state)(id, SEL, void (^)(id, id));
 static void
 new_get_state(id self, SEL _cmd, void (^block)(id, id))
 {
-	void (^wrapped)(id, id) = ^(id state, id err) {
-		char s[128] = "(nil)";
-
-		if (state != NULL) {
-			CFStringGetCString((CFStringRef)state, s, sizeof(s), kCFStringEncodingUTF8);
-		}
-		say("darwin: mad: getActivationState -> \"%s\" (err %p); forcing \"Activated\"\n", s, (void *)err);
-		block((id)CFSTR("Activated"), NULL);
-	};
-	old_get_state(self, _cmd, wrapped);
+	/* Darwin 27 hands back a dictionary here; passing it to CFStringGetCString aborted the daemon on every
+	 * ask, which restarted it (and CrashReporter) constantly. Pass the daemon's own answer through. */
+	old_get_state(self, _cmd, block);
 }
 
 __attribute__((constructor))
