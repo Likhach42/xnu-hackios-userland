@@ -289,14 +289,14 @@ python3 -c "import sys; sys.stdout.buffer.write(bytes((i*31 + (i>>8)) & 0xff for
 cp "$IOS/var.skel" "$T/etc/var.skel"
 # the empty data volume on the flash (var_apfs=1): what init writes into /dev/rufs_darwin_var the first time
 # (tools/apfs/mkvarapfs.py: apfsprogs' mkapfs, the blocks it writes; MKAPFS=, or the one on the PATH). Its size is
-# darwin's from block 3145728 (bsd/dev/board/storage/ufs.c, UFS_VAR_FIRST) to its end, as the board's storage { } has it; VAR_BLOCKS=
+# darwin's from block 1180672 (bsd/dev/board/storage/ufs.c, UFS_VAR_FIRST) to its end, as the board's storage { } has it; VAR_BLOCKS=
 # another. A volume smaller than the stretch works, and Settings shows it as the phone's free space.
 MKAPFS=${MKAPFS:-$(command -v mkapfs || echo mkapfs)}
 board_dts="$IOS_REPO/pexpert/boards/${BOARD:-none}/board.dts"
 if [ -z "${VAR_BLOCKS:-}" ] && [ -f "$board_dts" ]; then
 	first=$(sed -n 's/.*first-lba = <\([0-9]*\)>.*/\1/p' "$board_dts")
 	last=$(sed -n 's/.*last-lba = <\([0-9]*\)>.*/\1/p' "$board_dts")
-	[ -n "$first" ] && [ -n "$last" ] && VAR_BLOCKS=$((last - first + 1 - 3145728))
+	[ -n "$first" ] && [ -n "$last" ] && VAR_BLOCKS=$((last - first + 1 - 1180672))
 fi
 VAR_BLOCKS=${VAR_BLOCKS:-2097147}
 if [ -x "$MKAPFS" ]; then
