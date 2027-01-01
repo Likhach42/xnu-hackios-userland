@@ -108,6 +108,17 @@ pac_strip "$OBJ/apfsrw_test"
 $DYN -Wno-four-char-constants -framework CoreFoundation -framework IOKit -framework IOSurface -o "$OBJ/mali_test" \
 	"$US/src/mali_test.c"
 pac_strip "$OBJ/mali_test"
+# NFC: a raw test of /dev/darwin-nfc, and the stand-in for nfcd's Core NFC service and its probe
+$DYN -o "$OBJ/nfc_test" "$RN/../../userland/components/nfc/nfc_test.c"
+pac_strip "$OBJ/nfc_test"
+$DYN -fobjc-arc -framework Foundation -o "$OBJ/corenfc_server" "$RN/../../userland/components/nfc/corenfc_server.m" "$RN/../../userland/components/nfc/ndef.c"
+pac_strip "$OBJ/corenfc_server"
+"$LDID" -S"$RN/../../userland/components/nfc/corenfc_server.entitlements" "$OBJ/corenfc_server"
+$DYN -fobjc-arc -framework Foundation -framework CoreNFC -sectcreate __TEXT __info_plist "$RN/../../userland/components/nfc/corenfc_probe-Info.plist" -o "$OBJ/corenfc_probe" "$RN/../../userland/components/nfc/corenfc_probe.m"
+pac_strip "$OBJ/corenfc_probe"
+"$LDID" -S"$RN/../../userland/components/nfc/corenfc_probe.entitlements" "$OBJ/corenfc_probe"
+$DYN -fobjc-arc -framework Foundation -o "$OBJ/nfc_iface_probe" "$RN/../../userland/components/nfc/nfc_iface_probe.m"
+pac_strip "$OBJ/nfc_iface_probe"
 # XTRA, Qualcomm's predicted orbits, fetched for the modem's GNSS receiver and given to the kernel (userland/darwin/userland/xtra_fetch.m)
 $DYN -fobjc-arc -framework Foundation -o "$OBJ/xtra_fetch" "$RN/userland/xtra_fetch.m"
 pac_strip "$OBJ/xtra_fetch"
@@ -170,6 +181,11 @@ cp "$OBJ/mali_test" "$T/bin/mali_test"
 "$LDID" -S "$T/bin/mali_test"
 cp "$OBJ/torch_test" "$T/bin/torch_test"
 cp "$OBJ/xtra_fetch" "$T/bin/xtra_fetch"
+cp "$OBJ/nfc_test" "$T/bin/nfc_test"
+cp "$OBJ/corenfc_server" "$T/bin/corenfc_server"
+cp "$OBJ/corenfc_probe" "$T/bin/corenfc_probe"
+cp "$OBJ/nfc_iface_probe" "$T/bin/nfc_iface_probe"
+
 cp "$OBJ/pm_test" "$T/bin/pm_test"
 "$LDID" -S "$T/bin/pm_test"
 cp "$OBJ/record_test" "$T/bin/record_test"
@@ -293,6 +309,7 @@ cat > "$T/etc/inject.conf" <<'CONF'
 /darwin/lib/libdarwin-app.dylib Sileo
 /darwin/lib/libdarwin-mad.dylib mobileactivationd
 /darwin/lib/libdarwin-setup.dylib Setup
+/darwin/lib/libdarwin-modem.dylib CommCenter
 /darwin/lib/libdarwin-callroute.dylib InCallService
 CONF
 if [ -f "$T/lib/libdarwin-cellular.dylib" ]; then
@@ -386,6 +403,7 @@ J=$IOS/jobs26
 rm -rf "$J"
 mkdir -p "$J"
 cp "$US/launchd/demo.plist" "$J/"
+cp "$RN/../../userland/components/nfc/com.darwin.corenfc.plist" "$J/"    # Core NFC's stand-in for nfcd, on demand
 # iOS 26's launchd, on a normal boot, refuses to start a job whose program is not a platform binary
 # ("unexpected exec of non-platform binary: /darwin/sbin/init"); the kernel's AMFI stand-in takes a
 # signature marked ad hoc (CodeDirectory flag CS_ADHOC) for one. Our programs are either unsigned or

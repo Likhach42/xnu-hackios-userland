@@ -158,6 +158,8 @@ if [ -n "$CARGO_BIN" ] && [ -d "$RUST_VENDOR" ] && [ -f "$RN/../rust/Cargo.toml"
 		"$RN/../../userland/components/cellular/inject_cellular.m" \
 		"$O/rust/$RUST_CELL_TARGET/release/libhakios_cellular.a"
 fi
+# CommCenter ABM transport starter (components/modem_fix)
+MODEM_FIX_NO_SIGN=1 bash "$RN/../../userland/components/modem_fix/build.sh" "$O/libdarwin-modem.dylib"
 for f in "$O"/*.dylib "$O/DarwinAudio" "$O/DarwinVideo" "$O/DarwinVideoEncoder"; do
 	pac_strip "$f"
 	"$LDID" -S "$f"
