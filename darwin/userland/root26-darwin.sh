@@ -136,6 +136,27 @@ pac_strip "$OBJ/torch_test"
 $DYN -framework CoreFoundation -framework Foundation -framework AVFAudio -lobjc -o "$OBJ/record_test" "$RN/../../userland/components/audio/record_test.c"
 pac_strip "$OBJ/record_test"
 "$LDID" -S"$RN/../../userland/components/audio/record_test.entitlements" "$OBJ/record_test"
+# applications from IPAs (components/apps/ipainstall.m): signed ad hoc as they are installed
+$DYN -fobjc-arc -framework Foundation -framework MobileCoreServices -lz \
+	-sectcreate __TEXT __info_plist "$RN/../../userland/components/apps/ipainstall-Info.plist" -o "$OBJ/ipainstall" \
+	"$RN/../../userland/components/apps/ipainstall.m" "$RN/../../userland/components/apps/adhoc_sign.c"
+pac_strip "$OBJ/ipainstall"
+"$LDID" -S"$RN/../../userland/components/apps/ipainstall.entitlements" "$OBJ/ipainstall"
+$DYN -fobjc-arc -framework Foundation -o "$OBJ/ls_probe" "$RN/../../userland/components/apps/ls_probe.m"
+pac_strip "$OBJ/ls_probe"
+$DYN -fobjc-arc -framework Foundation -framework MobileCoreServices -o "$OBJ/reg_probe" "$RN/../../userland/components/apps/reg_probe.m"
+pac_strip "$OBJ/reg_probe"
+$DYN -fobjc-arc -framework Foundation -framework MobileCoreServices -o "$OBJ/regtest" "$RN/../../userland/components/apps/regtest.m"
+pac_strip "$OBJ/regtest"
+$DYN -fobjc-arc -framework Foundation -framework MobileCoreServices -o "$OBJ/appmount" "$RN/../../userland/components/apps/appmount.m"
+pac_strip "$OBJ/appmount"
+$DYN -fobjc-arc -framework Foundation -framework MobileCoreServices -o "$OBJ/appcheck" "$RN/../../userland/components/apps/appcheck.m"
+pac_strip "$OBJ/appcheck"
+"$LDID" -S"$RN/../../userland/components/apps/appmount.entitlements" "$OBJ/appmount"
+$DYN -o "$OBJ/jobload" "$RN/../../userland/components/apps/jobload.c"
+pac_strip "$OBJ/jobload"
+$DYN -fobjc-arc -framework Foundation -o "$OBJ/lsdlog" "$RN/../../userland/components/apps/lsdlog.m"
+pac_strip "$OBJ/lsdlog"
 # the device's name as Settings > General > About sets it, through lockdownd, and read back from its keepers
 # (userland/darwin/userland/devname_test.c: devname_test [NAME]), with the entitlements lockdownd asks of a client that sets it and
 # configd of one that reads it
@@ -185,6 +206,14 @@ cp "$OBJ/nfc_test" "$T/bin/nfc_test"
 cp "$OBJ/corenfc_server" "$T/bin/corenfc_server"
 cp "$OBJ/corenfc_probe" "$T/bin/corenfc_probe"
 cp "$OBJ/nfc_iface_probe" "$T/bin/nfc_iface_probe"
+cp "$OBJ/ipainstall" "$T/bin/ipainstall"
+cp "$OBJ/ls_probe" "$T/bin/ls_probe"
+cp "$OBJ/reg_probe" "$T/bin/reg_probe"
+cp "$OBJ/regtest" "$T/bin/regtest"
+cp "$OBJ/appmount" "$T/bin/appmount"
+cp "$OBJ/appcheck" "$T/bin/appcheck"
+cp "$OBJ/jobload" "$T/bin/jobload"
+cp "$OBJ/lsdlog" "$T/bin/lsdlog"
 
 cp "$OBJ/pm_test" "$T/bin/pm_test"
 "$LDID" -S "$T/bin/pm_test"
@@ -347,6 +376,22 @@ if [ -n "$BOARD" ] && [ -d "$IOS_REPO/firmware/$BOARD/fw" ]; then
 	echo "  firmware of $BOARD: $(find "$T/fw" -type f | wc -l) files"
 else
 	echo "root26-darwin.sh: no phone's firmware in the image (board: ${BOARD:-none}; firmware/BOARD/fw/): no GPU, no Wi-Fi" >&2
+fi
+# Framework resources the pruned system image lost: MPSMatrix's default.metallib and SpriteKit's, bindfs'd by appmount
+# from /darwin/share/framework-overlay.
+if [ -n "${KEEP_ROOT_OVERLAYS:-}" ]; then
+mkdir -p "$T/share/framework-overlay/MPSMatrix.framework" "$T/share/framework-overlay/SpriteKit.framework"
+cp "$IOS/rootfs/System/Library/Frameworks/MetalPerformanceShaders.framework/Frameworks/MPSMatrix.framework/Info.plist" \
+   "$T/share/framework-overlay/MPSMatrix.framework/"
+cp -R "$IOS/rootfs/System/Library/Frameworks/MetalPerformanceShaders.framework/Frameworks/MPSMatrix.framework/_CodeSignature" \
+   "$T/share/framework-overlay/MPSMatrix.framework/"
+if [ -f "$IOS/MPSMatrix-default.metallib" ]; then
+	cp "$IOS/MPSMatrix-default.metallib" "$T/share/framework-overlay/MPSMatrix.framework/default.metallib"
+else
+	cp "$IOS/rootfs/System/Library/Frameworks/MetalPerformanceShaders.framework/Frameworks/MPSMatrix.framework/default.metallib" \
+	   "$T/share/framework-overlay/MPSMatrix.framework/default.metallib"
+fi
+cp -R "$IOS/rootfs/System/Library/Frameworks/SpriteKit.framework/." "$T/share/framework-overlay/SpriteKit.framework/"
 fi
 # the audio server's output device (inj26.sh): arm64e, in place of 16.5's arm64 one, which the audio server cannot load;
 # the system image links /System/Library/Audio/Plug-Ins/HAL/DarwinAudio.driver to it (mkimage26.py)
@@ -751,7 +796,7 @@ fi
 #  sets its own HOME to /usr/local/sapd-home, since the runner forces HOME=/var/mobile. The system image places
 #  sapd on the flash with SAPD_DIR, so the line is harmless when it is absent: exec fails and the store falls back.
 #  xtra_fetch waits, at a minute's pace, for the modem's GNSS receiver, which is there with modem=1 alone.)
-{ echo "/darwin/bin/var_store watch &"; echo "/var/jb/bin/sh /var/jb/prep.sh &"; [ -n "${SAPD_RC:-}" ] && echo "/usr/local/sapd >> /var/sapd.log &"; echo "/darwin/bin/xtra_fetch >> /var/xtra.log &"; cat $T/etc/rc.jobs; } > $T/etc/rc.jobs.new && mv $T/etc/rc.jobs.new $T/etc/rc.jobs
+{ echo "/darwin/bin/appmount >> /var/appmount.log 2>&1 &"; echo "/darwin/bin/var_store watch &"; echo "/var/jb/bin/sh /var/jb/prep.sh &"; [ -n "${SAPD_RC:-}" ] && echo "/usr/local/sapd >> /var/sapd.log &"; echo "/darwin/bin/xtra_fetch >> /var/xtra.log &"; cat $T/etc/rc.jobs; } > $T/etc/rc.jobs.new && mv $T/etc/rc.jobs.new $T/etc/rc.jobs
 # For a system image whose /sbin/launchd is Apple's (mkimage26.py --ram; boot-args darwin_vol=md1 var_apfs=ramfs): nothing of
 # ours runs before it. The kernel mounts this image on /darwin and makes /private/var from etc/var.skel (early_boot.c),
 # logd's markers with it, and launchd takes Apple's job list from xpc/launchd.plist here (stockjobs.py). JOBS_QUIET=1: what

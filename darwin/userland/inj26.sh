@@ -70,7 +70,8 @@ $DYN -fblocks -dynamiclib -install_name /darwin/lib/libdarwin-fairplay.dylib -fr
 # the layer tree of any application on the notification com.darwin.layers (rwtouch notify): inject_sb.c alone, which in a
 # program that is not SpringBoard does only that (root26-darwin.sh LAYERS="NAME ...")
 $DYN -dynamiclib -install_name /darwin/lib/libdarwin-layers.dylib -framework CoreFoundation -framework IOKit -lobjc -o "$O/libdarwin-layers.dylib" "$O/src/inject_sb.c"
-$DYN -dynamiclib -install_name /darwin/lib/libdarwin-statusbar.dylib -framework CoreFoundation -framework IOKit -lobjc -F"$SDK/System/Library/PrivateFrameworks" -weak_framework CMPhoto -o "$O/libdarwin-statusbar.dylib" -I"$O/boards" "$RN/../../userland/components/statusbar/inject_statusbar.c" "$RN/userland/uncaught.c" "$RN/userland/heic_vt.c" "$RN/userland/cb_barrier.c"
+$DYN -fobjc-arc -fblocks -c -o "$O/ui_sep_cache.o" "$RN/userland/ui_sep_cache.m"
+$DYN -fblocks -dynamiclib -install_name /darwin/lib/libdarwin-statusbar.dylib -framework CoreFoundation -framework IOKit -lobjc -F"$SDK/System/Library/PrivateFrameworks" -weak_framework CMPhoto -o "$O/libdarwin-statusbar.dylib" -I"$O/boards" "$RN/../../userland/components/statusbar/inject_statusbar.c" "$RN/userland/uncaught.c" "$RN/userland/heic_vt.c" "$RN/userland/cb_barrier.c" "$RN/userland/ui_nav_cache.c" "$RN/userland/ui_cell_cache.c" "$O/ui_sep_cache.o"
 # the audio server's output device (AudioServerPlugIn, arm64e: the audio server is): the speaker route and its
 # volume, Control Center's slider included; the samples go to /dev/darwin-audio when the kernel has it
 $DYN -DDARWIN_IOS27 -bundle -framework CoreFoundation -o "$O/DarwinAudio" "$RN/../../userland/components/audio/audio_plugin.c"
