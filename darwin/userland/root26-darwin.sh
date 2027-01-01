@@ -83,6 +83,8 @@ if [ -n "$CARGO_BIN" ] && [ -d "$RUST_VENDOR" ] && [ -f "$RN/../../rust/Cargo.to
 	NETCTL_RUST_FLAGS="-DHAKIOS_RUST"
 	NETCTL_RUST_LIB="$OBJ/rust/$RUST_NET_TARGET/release/libhakios_netctl.a"
 fi
+# static, without dyld: ld64.lld has no -static yet, so link without chained fixups as a PIE and let
+# libsyscall/libmini/staticize.py turn LC_MAIN + LC_LOAD_DYLINKER into LC_UNIXTHREAD (the kernel then enters it directly)
 for prog in init stage0 child var_store to_bench; do
 	EXTRA_FLAGS="" EXTRA_LIBS=""
 	if [ "$prog" = var_store ]; then
@@ -92,11 +94,15 @@ for prog in init stage0 child var_store to_bench; do
 		EXTRA_FLAGS="$TOBENCH_RUST_FLAGS"
 		EXTRA_LIBS="$TOBENCH_RUST_LIB"
 	fi
-	$CC -I"$RN/../libsyscall/libmini" $EXTRA_FLAGS $LD -o "$OBJ/$prog" "$RN/../../userland/init/$prog.c" $EXTRA_LIBS "$OBJ/mini.o" "$OBJ/start.o"
+	$CC -I"$RN/../libsyscall/libmini" $EXTRA_FLAGS $LD -Wl,-no_fixup_chains -o "$OBJ/$prog.linked" "$RN/../../userland/init/$prog.c" $EXTRA_LIBS "$OBJ/mini.o" "$OBJ/start.o"
+	python3 "$RN/../libsyscall/libmini/staticize.py" "$OBJ/$prog.linked" "$OBJ/$prog"
+	rm -f "$OBJ/$prog.linked"
 done
 # GNSS helpers (components/location/gnss_kick.c, gnss_watch.c): static like init, with libmini
 for prog in gnss_kick gnss_watch; do
-	$CC -I"$RN/../libsyscall/libmini" $LD -o "$OBJ/$prog" "$RN/../../userland/components/location/$prog.c" "$OBJ/mini.o" "$OBJ/start.o"
+	$CC -I"$RN/../libsyscall/libmini" $LD -Wl,-no_fixup_chains -o "$OBJ/$prog.linked" "$RN/../../userland/components/location/$prog.c" "$OBJ/mini.o" "$OBJ/start.o"
+	python3 "$RN/../libsyscall/libmini/staticize.py" "$OBJ/$prog.linked" "$OBJ/$prog"
+	rm -f "$OBJ/$prog.linked"
 done
 # location helpers: GNSS fixes into CoreLocation's simulation manager, Location Services' master switch
 $DYN -fobjc-arc -framework Foundation -framework CoreLocation -o "$OBJ/gnss_feed" "$RN/../../userland/components/location/gnss_feed.m"
