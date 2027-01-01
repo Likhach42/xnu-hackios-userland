@@ -218,6 +218,10 @@ flash_root(const char *dev)
 
 			printf("  its image id: %s\n", first_line("/flash/System/Library/CoreServices/DarwinImageID", id, sizeof(id)) ? id : "none (older than image ids)");
 		}
+		/* (an older image of ours has no /darwin directory yet: one synthetic, as for Apple's image below) */
+		if (stat("/flash/darwin", &fw_st) != 0) {
+			check(synthetic_dir("/flash/darwin"), "a synthetic /darwin on it, for this image");
+		}
 		ok = sysctlbyname("kern.darwin_switch_root", NULL, NULL, "/flash private/preboot", 22) == 0;
 		if (!ok) {
 			printf("  switching the root: %s\n", strerror(errno));
